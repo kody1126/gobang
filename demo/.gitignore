@@ -31,3 +31,6 @@ build/
 
 ### VS Code ###
 .vscode/
+
+# Optional browser tests
+e2e/node_modules/

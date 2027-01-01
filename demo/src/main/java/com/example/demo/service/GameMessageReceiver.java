@@ -1,38 +1,39 @@
 package com.example.demo.service;
 
+import org.springframework.amqp.AmqpException;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.event.EventListener;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
 import com.example.demo.config.RabbitMQConfig;
-import com.example.demo.controller.GameController.MoveResponse;
+import com.example.demo.service.GameMessageService.Broadcast;
 
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 @Service
+@RequiredArgsConstructor
 @Slf4j
+@ConditionalOnProperty(name = "gobang.rabbit.enabled", havingValue = "true")
 public class GameMessageReceiver {
+    private final RabbitTemplate rabbit;
+    private final GameMessageService spectators;
 
-    // 存储最新游戏状态
-    private volatile MoveResponse latestGameState;
+    @Async("spectatorExecutor")
+    @EventListener
+    public void publish(Broadcast event) {
+        try {
+            rabbit.convertAndSend(RabbitMQConfig.EXCHANGE, "", event);
+        } catch (AmqpException e) {
+            log.warn("观战广播暂不可用，本机观战不受影响: {}", e.getMessage());
+        }
+    }
 
-    @RabbitListener(queues = RabbitMQConfig.GAME_QUEUE)
-    public void receiveGameState(MoveResponse gameState) {
-        
-        log.info("接收到游戏状态消息: {}", gameState.getMessage());
-        if (gameState.getBoard() == null) {
-            log.error("接收到的游戏状态棋盘为空!");
-        } else {
-            log.info("棋盘状态正常，当前玩家: {}", gameState.getCurrentPlayer());
-        }
-        
-        this.latestGameState = gameState;
+    @RabbitListener(queues = "#{spectatorQueue.name}")
+    public void receive(Broadcast event) {
+        spectators.receive(event);
     }
-    
-    // 获取最新游戏状态
-    public MoveResponse getLatestGameState() {
-        if (latestGameState == null) {
-            log.warn("当前没有游戏状态数据");
-        }
-        return latestGameState;
-    }
-} 
+}

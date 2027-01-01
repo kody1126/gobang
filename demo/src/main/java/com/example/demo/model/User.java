@@ -5,6 +5,8 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
+import lombok.ToString;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.util.Date;
 
 /**
@@ -20,6 +22,8 @@ public class User {
     @TableField("username")
     private String username;
     
+    @JsonIgnore
+    @ToString.Exclude
     @TableField("password")
     private String password;
     
@@ -29,6 +33,7 @@ public class User {
     @TableField("enabled")
     private Boolean enabled;
     
+    @ToString.Exclude
     @TableField("phone")
     private String phone;
     
