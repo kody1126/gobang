@@ -1,4 +1,4 @@
-# 五子棋 · Gobang
+# <img src="demo/src/main/resources/static/images/gobang.svg" width="34" height="34" align="center" alt=""> 五子棋 · Gobang
 
 一个用 Java 17 和 Spring Boot 写的五子棋 Web 应用。支持同屏双人、人机对战、保存续下和链接观战。双人模式由两位棋手在同一块屏幕上轮流操作，观众只读。
 
