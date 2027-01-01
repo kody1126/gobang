@@ -1,74 +1,61 @@
 package com.example.demo.config;
 
+import java.util.Map;
+
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.core.session.SessionRegistry;
+import org.springframework.security.core.session.SessionRegistryImpl;
+import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
+import org.springframework.security.crypto.password.MessageDigestPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
-
-import com.example.demo.util.MD5PasswordEncoder;
-
-import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.session.HttpSessionEventPublisher;
+import org.springframework.security.web.util.matcher.RequestHeaderRequestMatcher;
 
 @Configuration
-@EnableWebSecurity
-@Slf4j
 public class SecurityConfig {
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-        log.info("配置安全过滤链");
-        
-        http
-            .authorizeHttpRequests(authorize -> authorize
-                .requestMatchers("/login", "/register", "/spectate/**", "/CSS/**", "/JS/**", "/images/**").permitAll()
+    SecurityFilterChain securityFilterChain(HttpSecurity http, SessionRegistry sessions) throws Exception {
+        return http
+            .authorizeHttpRequests(auth -> auth
+                .requestMatchers("/", "/login", "/register", "/spectate", "/api/game-state",
+                                 "/CSS/**", "/JS/**", "/images/**", "/error").permitAll()
                 .requestMatchers("/admin/**").hasRole("ADMIN")
-                .anyRequest().authenticated()
-            )
-            .formLogin(form -> form
-                .loginPage("/login")
-                .defaultSuccessUrl("/startgame", true)
-                .permitAll()
-            )
-            .logout(logout -> logout
-                .logoutSuccessUrl("/login")
-                .permitAll()
-            )
-            // 对游戏API端点禁用CSRF保护，确保AJAX请求能正常工作
-            .csrf(csrf -> csrf
-                .ignoringRequestMatchers(
-                    "/move", 
-                    "/reset", 
-                    "/toggle-ai", 
-                    "/ai-move", 
-                    "/game/save", 
-                    "/game/load/**", 
-                    "/game/delete/**", 
-                    "/game/records",
-                    "/reset-state",
-                    "/register"
-                )
-            );
-        
-        log.info("安全过滤链配置完成");
-        return http.build();
+                .anyRequest().authenticated())
+            .formLogin(form -> form.loginPage("/login").defaultSuccessUrl("/startgame", true))
+            .logout(logout -> logout.logoutSuccessUrl("/login"))
+            .exceptionHandling(errors -> errors.defaultAuthenticationEntryPointFor(
+                new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
+                new RequestHeaderRequestMatcher("X-Requested-With", "XMLHttpRequest")))
+            .sessionManagement(session -> session.maximumSessions(-1).sessionRegistry(sessions)
+                .expiredUrl("/login?expired"))
+            .build();
     }
-    
-    /**
-     * 配置密码编码器
-     * 注意: 使用MD5PasswordEncoder作为项目的密码编码器。已移除冗余的PasswordUtil和MD5PasswordUtil工具类。
-     * 在生产环境中，推荐使用更安全的密码哈希算法，如BCrypt或PBKDF2。
-     */
+
     @Bean
-    public PasswordEncoder passwordEncoder() {
-        return new MD5PasswordEncoder();
+    SessionRegistry sessionRegistry() {
+        return new SessionRegistryImpl();
     }
-    
+
     @Bean
-    public AuthenticationManager authenticationManager(AuthenticationConfiguration authenticationConfiguration) throws Exception {
-        return authenticationConfiguration.getAuthenticationManager();
+    HttpSessionEventPublisher httpSessionEventPublisher() {
+        return new HttpSessionEventPublisher();
     }
-} 
+
+    @Bean
+    @SuppressWarnings("deprecation")
+    PasswordEncoder passwordEncoder() {
+        String id = "pbkdf2@SpringSecurity_v5_8";
+        var encoder = new DelegatingPasswordEncoder(id,
+            Map.of(id, Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8()));
+        // 仅用于匹配旧数据库中无前缀的 MD5。登录成功后 Spring 会调用 updatePassword 升级。
+        encoder.setDefaultPasswordEncoderForMatches(new MessageDigestPasswordEncoder("MD5"));
+        return encoder;
+    }
+}

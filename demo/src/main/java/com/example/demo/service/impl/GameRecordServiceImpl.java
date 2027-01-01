@@ -1,92 +1,57 @@
 package com.example.demo.service.impl;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
-import com.example.demo.mapper.GameRecordMapper;
-import com.example.demo.mapper.UserMapper;
-import com.example.demo.model.GameRecord;
-import com.example.demo.model.User;
-import com.example.demo.service.GameRecordService;
-import com.example.demo.service.UserService;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Service;
-
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
 
-/**
- * 游戏记录服务实现类
- */
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
+import com.example.demo.game.GameCodec;
+import com.example.demo.game.GameState;
+import com.example.demo.mapper.GameRecordMapper;
+import com.example.demo.model.GameRecord;
+import com.example.demo.security.PlayerPrincipal;
+import com.example.demo.service.GameRecordService;
+
+import lombok.RequiredArgsConstructor;
+
 @Service
+@RequiredArgsConstructor
 public class GameRecordServiceImpl extends ServiceImpl<GameRecordMapper, GameRecord> implements GameRecordService {
-    
-    @Autowired
-    private UserService userService;
-    
-    @Autowired
-    private UserMapper userMapper;
-
-    @Override
-    public GameRecord getRecordWithUsername(Long id) {
-        GameRecord record = this.getById(id);
-        if (record != null && record.getUserId() != null) {
-            User user = userService.getById(record.getUserId());
-            if (user != null) {
-                record.setUsername(user.getUsername());
-            }
-        }
-        return record;
-    }
-
-    @Override
-    public List<GameRecord> getUserRecordsWithUsername(Long userId) {
-        LambdaQueryWrapper<GameRecord> queryWrapper = new LambdaQueryWrapper<>();
-        queryWrapper.eq(GameRecord::getUserId, userId);
-        List<GameRecord> records = this.list(queryWrapper);
-        
-        // 获取用户信息
-        if (!records.isEmpty()) {
-            User user = userService.getById(userId);
-            if (user != null) {
-                String username = user.getUsername();
-                // 为所有记录设置用户名
-                records.forEach(record -> record.setUsername(username));
-            }
-        }
-        
-        return records;
-    }
+    private final GameCodec codec;
 
     @Override
     public List<GameRecord> getAllRecordsWithUsername() {
-        List<GameRecord> records = this.list();
-        if (records.isEmpty()) {
-            return records;
+        return baseMapper.summaries(null);
+    }
+
+    @Override
+    public List<GameRecord> listFor(PlayerPrincipal user) {
+        return user.isAdmin() ? getAllRecordsWithUsername() : baseMapper.summaries(user.getId());
+    }
+
+    @Override
+    public Long saveFor(PlayerPrincipal user, GameState game) {
+        GameRecord record = new GameRecord(codec.encode(game), game.getCurrentPlayer(), System.currentTimeMillis());
+        record.setUserId(user.getId());
+        if (!save(record)) throw new IllegalStateException("保存失败");
+        return record.getId();
+    }
+
+    @Override
+    public GameState loadFor(PlayerPrincipal user, Long id) {
+        GameRecord record = getById(id);
+        if (record == null || (!user.isAdmin() && !user.getId().equals(record.getUserId()))) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "存档不存在或无权访问");
         }
-        
-        // 收集所有不同的用户ID
-        List<Long> userIds = records.stream()
-                .map(GameRecord::getUserId)
-                .filter(id -> id != null)
-                .distinct()
-                .collect(Collectors.toList());
-        
-        if (!userIds.isEmpty()) {
-            // 批量查询用户信息
-            List<User> users = userService.listByIds(userIds);
-            Map<Long, String> userIdToNameMap = users.stream()
-                    .collect(Collectors.toMap(User::getId, User::getUsername));
-            
-            // 为每条记录设置用户名
-            records.forEach(record -> {
-                if (record.getUserId() != null) {
-                    record.setUsername(userIdToNameMap.get(record.getUserId()));
-                }
-            });
-        }
-        
-        return records;
+        return codec.decode(record.getBoardState(), record.getCurrentPlayer());
+    }
+
+    @Override
+    public void deleteFor(PlayerPrincipal user, Long id) {
+        boolean removed = lambdaUpdate().eq(GameRecord::getId, id)
+            .eq(!user.isAdmin(), GameRecord::getUserId, user.getId()).remove();
+        if (!removed) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "存档不存在或无权访问");
     }
 }
