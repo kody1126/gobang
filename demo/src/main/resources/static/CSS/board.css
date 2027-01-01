@@ -1,0 +1,97 @@
+.board-area {
+    grid-row: 1 / span 2;
+    width: 100%;
+    max-width: max(475px, calc(100svh - 183px));
+    justify-self: center;
+}
+.wood {
+    --rule: #684622;
+    padding: 5.1% 2.3% 2.3% 5.1%;
+    border: 1px solid #c59659;
+    border-bottom: 5px solid #a06830;
+    border-radius: 17px;
+    box-shadow: inset 0 1px 1px #fff7cf, 0 12px 28px #693d0e14, 0 3px 4px #693d0e13;
+    background:
+        repeating-linear-gradient(98deg, #71491907 0 1px, transparent 1px 11px, #fffcdb13 11px 13px, transparent 13px 28px),
+        linear-gradient(115deg, #f9d9a2, #eec183 46%, #f6d39a);
+}
+#chessBoard {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(15, 1fr);
+    grid-template-rows: repeat(15, 1fr);
+    aspect-ratio: 1;
+    isolation: isolate;
+    user-select: none;
+    container-type: inline-size;
+}
+#chessBoard .cell {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    color: #704b26;
+    cursor: default;
+    background:
+        radial-gradient(circle closest-side, var(--dot, transparent) 0 16%, transparent 18%),
+        linear-gradient(var(--rule), var(--rule)) var(--horizontal, center) / var(--width, 100%) 1px no-repeat,
+        linear-gradient(var(--rule), var(--rule)) var(--vertical, center) / 1px var(--height, 100%) no-repeat;
+}
+.cell[data-x="0"] { --horizontal: right; --width: 50%; }
+.cell[data-x="14"] { --horizontal: left; --width: 50%; }
+.cell[data-y="0"] { --vertical: bottom; --height: 50%; }
+.cell[data-y="14"] { --vertical: top; --height: 50%; }
+.cell.star { --dot: #553516; }
+.cell::before, .cell::after {
+    position: absolute;
+    font: 550 clamp(9px, 2.1cqw, 13px)/1 system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+}
+.cell[data-col]::before { content: attr(data-col); top: -47%; }
+.cell[data-row]::after { content: attr(data-row); left: -59%; width: 55%; text-align: center; }
+#chessBoard.playable:not(.finished) .cell:not(.occupied) { cursor: pointer; }
+#chessBoard[aria-busy="true"] { cursor: wait; pointer-events: none; }
+.cell:focus-visible { outline: 2px dashed var(--green); outline-offset: -2px; }
+.stone { display: block; border-radius: 50%; pointer-events: none; }
+.piece {
+    position: absolute;
+    inset: 7%;
+    box-shadow: 0 2px 3px #43250959, 0 1px 1px #39200b30;
+}
+.stone.black { background: radial-gradient(circle at 33% 26%, #565b5b, #242829 37%, #0d0f0e 76%, #1d211f); }
+.stone.white { background: radial-gradient(circle at 32% 30%, white, #faf9f5 40%, #d3d2ca 83%, #f1f1ed); }
+.turn .white { border: 1px solid #b7bfb9; }
+.piece.last::after {
+    content: "";
+    position: absolute;
+    inset: 36%;
+    border-radius: 50%;
+    background: #eb4e33;
+    box-shadow: 0 0 0 1px #fff9dc;
+}
+.piece.win { outline: clamp(2px, .5cqw, 4px) solid #b9391d; outline-offset: 0; }
+.board-caption {
+    display: flex;
+    justify-content: space-between;
+    color: var(--muted);
+    margin: 14px 3px 0;
+    font-size: .86rem;
+}
+@media (hover: hover) and (pointer: fine) {
+    #chessBoard.playable:not(.finished) .cell:not(.occupied):hover {
+        background-color: #fff4c26b;
+        border-radius: 50%;
+    }
+}
+@media (max-width: 800px) {
+    .board-area { grid-row: auto; max-width: none; }
+    .board-caption { font-size: .8rem; margin-top: 10px; }
+    .wood { border-radius: 12px; border-bottom-width: 3px; }
+}

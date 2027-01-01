@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head th:fragment="head(title)">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <meta name="app-root" th:content="@{/}">
+    <meta name="_csrf" th:content="${_csrf.token}">
+    <meta name="_csrf_header" th:content="${_csrf.headerName}">
+    <title th:text="${title}">五子棋</title>
+    <link rel="icon" th:href="@{/images/mark.svg}">
+    <link rel="stylesheet" th:href="@{/CSS/app.css}">
+</head>
+<body>
+<div class="cover" th:fragment="cover">
+    <div class="brand">
+        <img th:src="@{/images/mark.svg}" alt="" width="38" height="38">
+        五子棋
+    </div>
+    <svg viewBox="0 0 320 300" aria-hidden="true">
+        <defs>
+            <pattern id="grid" x="0" y="0" width="40" height="40" patternUnits="userSpaceOnUse">
+                <path d="M40 0H0V40" fill="none" stroke="#59613d" stroke-width="1.4"/>
+            </pattern>
+            <radialGradient id="black" cx=".35" cy=".25" r=".7">
+                <stop stop-color="#555c59"/><stop offset="1" stop-color="#111716"/>
+            </radialGradient>
+            <radialGradient id="white" cx=".3" cy=".25" r=".75">
+                <stop stop-color="white"/><stop offset=".6" stop-color="#fcfcf5"/><stop offset="1" stop-color="#dcd9c6"/>
+            </radialGradient>
+        </defs>
+        <rect width="320" height="300" fill="url(#grid)"/>
+        <g fill="url(#black)">
+            <circle cx="80" cy="200" r="17"/><circle cx="120" cy="160" r="17"/>
+            <circle cx="160" cy="120" r="17"/><circle cx="200" cy="80" r="17"/>
+            <circle cx="240" cy="40" r="17"/><circle cx="200" cy="160" r="17"/>
+        </g>
+        <g fill="url(#white)">
+            <circle cx="80" cy="160" r="17"/><circle cx="120" cy="120" r="17"/>
+            <circle cx="160" cy="160" r="17"/><circle cx="200" cy="120" r="17"/>
+            <circle cx="160" cy="200" r="17"/>
+        </g>
+        <circle cx="200" cy="80" r="4" fill="#f17858"/>
+    </svg>
+</div>
+<header class="topbar" th:fragment="header">
+    <div class="bar-inner">
+        <a class="brand" th:href="@{/}">
+            <img th:src="@{/images/mark.svg}" width="34" height="34" alt="">
+            五子棋
+        </a>
+        <nav aria-label="个人账户">
+            <a sec:authorize="hasRole('ADMIN')" th:href="@{/admin/dashboard}">管理后台</a>
+            <a class="user-name" sec:authorize="isAuthenticated()" th:href="@{/account/password}" title="修改密码">
+                <span sec:authentication="name"></span>
+                <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" role="img" aria-label="修改密码">
+                    <rect x="4" y="8" width="12" height="10" rx="2"/><path d="M6 8V6a4 4 0 1 1 8 0v2M10 12v2"/>
+                </svg>
+            </a>
+            <form sec:authorize="isAuthenticated()" th:action="@{/logout}" method="post">
+                <button class="text-btn">退出</button>
+            </form>
+            <a sec:authorize="!isAuthenticated()" th:href="@{/login}">登录</a>
+        </nav>
+    </div>
+</header>
+<section class="board-area" th:fragment="board" aria-label="十五路棋盘">
+    <div class="wood">
+        <div id="chessBoard" aria-label="五子棋棋盘"></div>
+    </div>
+    <div class="board-caption">
+        <span>15 × 15 · 自由五子棋</span>
+        <span id="lastMove">黑棋先行</span>
+    </div>
+</section>
+<div class="turn" th:fragment="turn" role="status">
+    <span class="stone" id="turnIndicator" aria-hidden="true"></span>
+    <h1 id="currentTurn">正在加载</h1>
+    <span class="count" id="moveCount"></span>
+</div>
+<dialog id="confirmDialog" th:fragment="confirm" aria-labelledby="confirmTitle">
+    <form method="dialog">
+        <h2 id="confirmTitle"></h2>
+        <p id="confirmText"></p>
+        <div class="actions">
+            <button value="cancel" autofocus>取消</button>
+            <button value="ok" id="confirmButton" class="primary">确定</button>
+        </div>
+    </form>
+</dialog>
+</body>
+</html>

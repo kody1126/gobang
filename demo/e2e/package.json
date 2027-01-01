@@ -1,0 +1,10 @@
+{
+  "name": "gobang-browser-tests",
+  "private": true,
+  "scripts": {
+    "test": "node --test game.test.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
+  }
+}
