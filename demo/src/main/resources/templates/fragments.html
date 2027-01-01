@@ -8,13 +8,13 @@
     <meta name="_csrf" th:content="${_csrf.token}">
     <meta name="_csrf_header" th:content="${_csrf.headerName}">
     <title th:text="${title}">五子棋</title>
-    <link rel="icon" type="image/svg+xml" sizes="any" th:href="@{/images/gobang.svg}">
+    <link rel="icon" type="image/svg+xml" sizes="any" th:href="@{/images/gobang.svg(v='board')}">
     <link rel="stylesheet" th:href="@{/CSS/app.css}">
 </head>
 <body>
 <div class="cover" th:fragment="cover">
     <div class="brand">
-        <img th:src="@{/images/gobang.svg}" alt="" width="38" height="38">
+        <img th:src="@{/images/gobang.svg(v='board')}" alt="" width="38" height="38">
         五子棋
     </div>
     <svg viewBox="0 0 320 300" aria-hidden="true">
@@ -46,7 +46,7 @@
 <header class="topbar" th:fragment="header">
     <div class="bar-inner">
         <a class="brand" th:href="@{/}">
-            <img th:src="@{/images/gobang.svg}" width="34" height="34" alt="">
+            <img th:src="@{/images/gobang.svg(v='board')}" width="34" height="34" alt="">
             五子棋
         </a>
         <nav aria-label="个人账户">
