@@ -25,7 +25,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
 
     @Override
     public User getByPhone(String phone) {
-        return lambdaQuery().eq(User::getPhone, phone).one();
+        // 旧表的手机号没有唯一约束。多个账号共用号码时只能用用户名登录。
+        var matches = lambdaQuery().eq(User::getPhone, phone).last("LIMIT 2").list();
+        return matches.size() == 1 ? matches.get(0) : null;
     }
 
     private void validatePassword(String password) {
@@ -65,7 +67,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
             throw new IllegalArgumentException("请输入正确的 11 位手机号");
         }
         String duplicate = "用户名或手机号已被使用";
-        if (getByUsername(name) != null || (phone != null && getByPhone(phone) != null)) {
+        if (lambdaQuery().eq(User::getUsername, name)
+                .or(phone != null, query -> query.eq(User::getPhone, phone)).exists()) {
             throw new IllegalArgumentException(duplicate);
         }
         try {
