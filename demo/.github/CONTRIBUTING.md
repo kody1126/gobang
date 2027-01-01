@@ -35,12 +35,13 @@
 
 1. 克隆仓库
 2. 安装所需依赖
-3. 配置开发环境
+3. 准备 JDK 17，测试与本机演示使用 H2
 
 ```bash
-git clone https://github.com/kodyyu1126/gobang.git
-cd gobang
-mvn install
+git clone https://github.com/kody1126/gobang.git
+cd gobang/demo
+./mvnw clean verify
+java -jar target/demo-0.0.1-SNAPSHOT.jar --spring.profiles.active=local
 ```
 
 ## 测试
@@ -48,7 +49,7 @@ mvn install
 在提交之前，请确保运行测试并确认所有测试都通过：
 
 ```bash
-mvn test
+./mvnw test
 ```
 
 ## 代码审查流程
@@ -61,7 +62,3 @@ mvn test
 
 - 在 GitHub Issues 上提出问题
 - 加入我们的讨论板
-
-## 行为准则
-
-请查看 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) 了解我们的行为准则。 
