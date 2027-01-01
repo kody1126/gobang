@@ -127,5 +127,32 @@ test('真实浏览器对局、存档和只读观战', { timeout: 90000 }, async 
         await position(page, 0);
         await guest.getByText('观战已结束').waitFor();
     });
+    await t.test('观战消息晚到仍可加入，撤销链接保留进度并允许重新邀请', async () => {
+        await cell(page, 7, 7).click();
+        await position(page, 2);
+        await page.click('#shareButton');
+        await page.waitForSelector('#shareDialog[open]');
+        const first = await page.inputValue('#shareLink');
+        const guest = await browser.newPage();
+        guest.setDefaultTimeout(6000);
+        guest.on('pageerror', error => errors.push(error.message));
+        // 模拟观众先抵达另一实例，第一条广播仍在途中。
+        await guest.route('**/api/game-state?*', route => route.fulfill({status: 404}), {times: 1});
+        await guest.goto(first);
+        await position(guest, 2);
+        await page.click('#revokeLink');
+        await page.getByText(/已撤销观战链接/).waitFor();
+        await position(page, 2);
+        await guest.getByText('观战已结束').waitFor();
+        await page.click('#shareButton');
+        await page.waitForSelector('#shareDialog[open]');
+        const second = await page.inputValue('#shareLink');
+        assert.notEqual(first, second);
+        await page.keyboard.press('Escape');
+        await guest.goto(second);
+        await position(guest, 2);
+        await cell(page, 1, 2).click();
+        await position(guest, 4);
+    });
     assert.deepEqual(errors, []);
 });

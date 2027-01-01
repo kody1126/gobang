@@ -150,6 +150,15 @@ byId('shareButton').addEventListener('click', () => run(async () => {
     byId('copyMessage').textContent = '';
     byId('shareDialog').showModal();
 }));
+byId('revokeLink').addEventListener('click', () => {
+    byId('shareDialog').close();
+    run(async () => {
+        const alreadySaved = game.version === savedVersion;
+        render(await api('game/unshare', 'POST', {version: game.version}));
+        if (alreadySaved) savedVersion = game.version;
+        message('已撤销观战链接，棋局可继续');
+    });
+});
 byId('copyLink').addEventListener('click', async () => {
     const input = byId('shareLink');
     try {

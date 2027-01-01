@@ -15,7 +15,12 @@ import com.github.benmanes.caffeine.cache.RemovalCause;
 
 @Service
 public class GameStateService {
-    private record Match(GameState game, boolean shared) {}
+    private record Match(GameState game, boolean shared) {
+        Match revoke() {
+            // 下次邀请使用新地址，旧观众不能重新加入。盘面和手顺保持不变。
+            return shared ? new Match(game.withNewRoom(), false) : this;
+        }
+    }
 
     private final GameMessageService spectators;
     private final Cache<Long, Match> matches;
@@ -51,14 +56,28 @@ public class GameStateService {
         return update(userId, version, match -> new Match(match.game(), true));
     }
 
+    public GameState unshare(Long userId, String version) {
+        return update(userId, version, Match::revoke);
+    }
+
+    public void onAccountDisabled(Long userId) {
+        matches.asMap().computeIfPresent(userId, (id, match) -> transition(match, match.revoke()));
+    }
+
+    public void onAccountDeleted(Long userId) {
+        matches.asMap().computeIfPresent(userId, (id, match) -> transition(match, null));
+    }
+
     // 同一账号的版本校验、落子和状态替换必须是一次原子操作。
     private GameState update(Long userId, String version, UnaryOperator<Match> change) {
-        return matches.asMap().compute(userId, (id, previous) -> {
-            Match next = change.apply(checked(previous, version));
-            if (previous.shared() && !next.shared()) spectators.close(previous.game().roomId());
-            if (next.shared()) spectators.publish(next.game());
-            return next;
-        }).game();
+        return matches.asMap().compute(userId, (id, previous) ->
+            transition(previous, change.apply(checked(previous, version)))).game();
+    }
+
+    private Match transition(Match previous, Match next) {
+        if (previous.shared() && (next == null || !next.shared())) spectators.close(previous.game().roomId());
+        if (next != null && next.shared()) spectators.publish(next.game());
+        return next;
     }
 
     private Match checked(Match match, String version) {

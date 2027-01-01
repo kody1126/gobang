@@ -50,4 +50,10 @@ public class GameController {
     public GameState share(@AuthenticationPrincipal PlayerPrincipal user, @RequestParam String version) {
         return games.share(user.getId(), version);
     }
+
+    @PostMapping("/game/unshare")
+    @ResponseBody
+    public GameState unshare(@AuthenticationPrincipal PlayerPrincipal user, @RequestParam String version) {
+        return games.unshare(user.getId(), version);
+    }
 }

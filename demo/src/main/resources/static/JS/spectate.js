@@ -6,6 +6,7 @@ const validRoom = value => /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test
 const renderBoard = createBoard();
 const status = byId('statusMessage');
 let etag;
+let initialMisses = 0;
 let polling = false;
 let closed = false;
 let timer;
@@ -44,6 +45,12 @@ async function refresh() {
             cache: 'no-store'
         });
         if (response.status === 404) {
+            // 刚生成的链接可能比观战广播更早到达另一实例。已同步过的棋局则立即关闭。
+            if (!etag && initialMisses < 2) {
+                initialMisses++;
+                status.textContent = '等待棋局同步…';
+                return;
+            }
             closed = true;
             byId('currentTurn').textContent = '观战已结束';
             byId('turnIndicator').hidden = true;

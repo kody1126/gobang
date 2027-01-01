@@ -15,6 +15,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import com.example.demo.model.User;
 import com.example.demo.security.PlayerPrincipal;
 import com.example.demo.service.GameRecordService;
+import com.example.demo.service.GameStateService;
 import com.example.demo.service.UserService;
 
 import lombok.RequiredArgsConstructor;
@@ -24,6 +25,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class AdminController {
     private final GameRecordService records;
+    private final GameStateService games;
     private final UserService users;
     private final SessionRegistry sessions;
 
@@ -61,7 +63,8 @@ public class AdminController {
             boolean enabled = !user.getEnabled();
             users.lambdaUpdate().eq(User::getId, id).set(User::getEnabled, enabled).update();
             if (!enabled) {
-                expireSessions(id);
+                expireSessions(user);
+                games.onAccountDisabled(id);
             }
             flash.addFlashAttribute("success", enabled ? "用户已启用" : "用户已禁用");
         }
@@ -76,7 +79,8 @@ public class AdminController {
         } else {
             try {
                 users.removeById(id);
-                expireSessions(id);
+                expireSessions(user);
+                games.onAccountDeleted(id);
                 flash.addFlashAttribute("success", "用户已删除");
             } catch (DataIntegrityViolationException e) {
                 flash.addFlashAttribute("error", "该用户仍有存档。请先处理存档，或改为禁用用户。");
@@ -85,11 +89,7 @@ public class AdminController {
         return "redirect:/admin/users";
     }
 
-    private void expireSessions(Long id) {
-        for (Object principal : sessions.getAllPrincipals()) {
-            if (principal instanceof PlayerPrincipal user && user.getId().equals(id)) {
-                sessions.getAllSessions(principal, false).forEach(SessionInformation::expireNow);
-            }
-        }
+    private void expireSessions(User user) {
+        sessions.getAllSessions(new PlayerPrincipal(user), false).forEach(SessionInformation::expireNow);
     }
 }

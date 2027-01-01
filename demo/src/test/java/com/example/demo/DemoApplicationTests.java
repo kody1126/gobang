@@ -22,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.DigestUtils;
 
 import com.example.demo.game.GameState;
+import com.example.demo.game.Point;
 import com.example.demo.model.GameRecord;
 import com.example.demo.model.User;
 import com.example.demo.security.PlayerPrincipal;
@@ -153,6 +154,49 @@ class DemoApplicationTests {
         mvc.perform(post("/reset").with(user(player)).with(csrf()).param("version", game.getVersion())
                 .param("aiMode", "true")).andExpect(status().isOk()).andExpect(jsonPath("$.aiMode").value(true));
         mvc.perform(get("/api/game-state").param("room", room)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void revokingAnInvitationPreservesPlayAndDisablesThePreviousLink() throws Exception {
+        PlayerPrincipal owner = account("棋手", "USER");
+        Long id = owner.getId();
+        GameState initial = games.current(id);
+        GameState played = games.play(id, initial.getVersion(), new Point(7, 7), "black");
+        games.share(id, played.getVersion());
+        mvc.perform(post("/game/unshare").with(user(owner)).param("version", played.getVersion()))
+            .andExpect(status().isForbidden());
+        mvc.perform(post("/game/unshare").with(user(owner)).with(csrf()).param("version", initial.getVersion()))
+            .andExpect(status().isConflict());
+        mvc.perform(get("/api/game-state").param("room", played.roomId().toString())).andExpect(status().isOk());
+        mvc.perform(post("/game/unshare").with(user(owner)).with(csrf()).param("version", played.getVersion()))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.board[7][7]").value("black"))
+            .andExpect(jsonPath("$.currentPlayer").value("white"));
+        GameState next = games.current(id);
+        assertThat(next.history()).isEqualTo(played.history());
+        assertThat(next.roomId()).isNotEqualTo(played.roomId());
+        games.share(id, next.getVersion());
+        mvc.perform(get("/api/game-state").param("room", played.roomId().toString())).andExpect(status().isNotFound());
+        mvc.perform(get("/api/game-state").param("room", next.roomId().toString())).andExpect(status().isOk());
+    }
+
+    @Test
+    void disablingAndDeletingAPlayerRevokesSpectatingEvenWithoutAnActiveSession() throws Exception {
+        PlayerPrincipal admin = account("管理员", "ADMIN");
+        Long id = account("棋手", "USER").getId();
+        GameState game = games.play(id, games.current(id).getVersion(), new Point(1, 3), "black");
+        games.share(id, game.getVersion());
+        mvc.perform(post("/admin/users/{id}/toggle", id).with(user(admin)).with(csrf()))
+            .andExpect(redirectedUrl("/admin/users"));
+        mvc.perform(get("/api/game-state").param("room", game.roomId().toString())).andExpect(status().isNotFound());
+        mvc.perform(post("/admin/users/{id}/toggle", id).with(user(admin)).with(csrf()))
+            .andExpect(redirectedUrl("/admin/users"));
+        GameState resumed = games.share(id, games.current(id).getVersion());
+        assertThat(resumed.board()).isDeepEqualTo(game.board());
+        assertThat(resumed.roomId()).isNotEqualTo(game.roomId());
+        mvc.perform(post("/admin/users/{id}/delete", id).with(user(admin)).with(csrf()))
+            .andExpect(redirectedUrl("/admin/users"));
+        mvc.perform(get("/api/game-state").param("room", resumed.roomId().toString())).andExpect(status().isNotFound());
+        assertThat(users.getById(id)).isNull();
     }
 
     @Test

@@ -27,6 +27,10 @@ public record GameState(UUID roomId, boolean aiMode, String[][] board, int moveC
         return new GameState(UUID.randomUUID(), aiMode, new String[SIZE][SIZE], 0, List.of(), List.of());
     }
 
+    public GameState withNewRoom() {
+        return new GameState(UUID.randomUUID(), aiMode, board, moveCount, history, winningLine);
+    }
+
     static GameState fromBoard(String[][] board, boolean aiMode) {
         int count = validateBoard(board);
         return new GameState(UUID.randomUUID(), aiMode, board, count, List.of(), validateWin(board, count));
