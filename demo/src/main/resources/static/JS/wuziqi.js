@@ -6,8 +6,6 @@ const modes = document.querySelectorAll('[data-mode]');
 const renderBoard = createBoard(move);
 let game;
 let busy = false;
-let savedVersion;
-let savedRecordId;
 let listRequest = 0;
 
 function message(text, error = false) {
@@ -36,7 +34,14 @@ function setBusy(value) {
 }
 
 async function sync() {
-    render(await api('game/current'));
+    try {
+        render(await api('game/current'));
+    } catch (error) {
+        // 保留画面供核对，但同步成功前不能继续操作旧棋盘。
+        game = undefined;
+        byId('retry').hidden = false;
+        throw error;
+    }
 }
 
 async function run(action) {
@@ -52,11 +57,10 @@ async function run(action) {
         if (shouldSync) {
             try {
                 await sync();
-            } catch {
-                byId('retry').hidden = false;
+            } catch (syncError) {
+                message(syncError.message, true);
+                return;
             }
-        } else if (action === sync && error.status !== 401 && error.status !== 403) {
-            byId('retry').hidden = false;
         }
         message(error.message, true);
     } finally {
@@ -77,7 +81,7 @@ async function replace(path, fields, title, label) {
         message('棋局已更新或过期，请核对最新棋盘', true);
         return false;
     }
-    const unsaved = game.moveCount > 0 && game.version !== savedVersion;
+    const unsaved = game.moveCount > 0 && !latest.saved;
     if (unsaved || latest.shared) {
         const warning = unsaved ? '当前进度尚未保存，' : '';
         const closing = latest.shared ? '并关闭本局观战链接' : '';
@@ -93,18 +97,12 @@ function reset(aiMode) {
 
 async function loadRecord(id) {
     if (!await replace('game/load/' + id, {}, '载入这盘棋？', '载入')) return;
-    savedVersion = game.version;
-    savedRecordId = id;
     message('已载入棋局');
 }
 
 async function deleteRecord(id) {
     if (!await confirmAction('删除这份存档？', '删除后无法恢复，当前棋盘不受影响。', '删除', true)) return;
     await api('game/delete/' + id, 'DELETE');
-    if (id === savedRecordId) {
-        savedVersion = undefined;
-        savedRecordId = undefined;
-    }
     message('已删除存档');
     await loadRecords();
 }
@@ -153,18 +151,14 @@ modes.forEach(button => button.addEventListener('click', () => {
     if (game.aiMode !== aiMode) reset(aiMode);
 }));
 byId('saveButton').addEventListener('click', () => run(async () => {
-    const saved = await api('game/save', 'POST', {version: game.version});
-    savedVersion = game.version;
-    savedRecordId = saved.id;
+    await api('game/save', 'POST', {version: game.version});
     message('棋局已保存');
     await loadRecords();
 }));
 byId('refreshRecords').addEventListener('click', loadRecords);
 byId('shareButton').addEventListener('click', () => run(async () => {
-    const alreadySaved = game.version === savedVersion;
     const state = await api('game/share', 'POST', {version: game.version});
     render(state);
-    if (alreadySaved) savedVersion = game.version;
     const link = url('spectate');
     link.searchParams.set('room', state.roomId);
     byId('shareLink').value = link.href;
@@ -175,9 +169,7 @@ byId('shareButton').addEventListener('click', () => run(async () => {
 byId('revokeLink').addEventListener('click', () => {
     byId('shareDialog').close();
     run(async () => {
-        const alreadySaved = game.version === savedVersion;
         render(await api('game/unshare', 'POST', {version: game.version}));
-        if (alreadySaved) savedVersion = game.version;
         message('已撤销观战链接，棋局可继续');
     });
 });

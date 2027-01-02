@@ -196,6 +196,11 @@ class DemoApplicationTests {
             .andExpect(status().isNotModified());
         mvc.perform(get("/game/current").with(user(player))).andExpect(jsonPath("$.shared").value(true));
         mvc.perform(post("/reset").with(user(player)).with(csrf()).param("version", game.getVersion())
+                .param("aiMode", "true")).andExpect(status().isConflict());
+        Long id = records.saveFor(player, game);
+        mvc.perform(post("/game/load/" + id).with(user(player)).with(csrf()).param("version", game.getVersion()))
+            .andExpect(status().isConflict());
+        mvc.perform(post("/reset").with(user(player)).with(csrf()).param("version", game.getVersion())
                 .param("aiMode", "true").param("closeShared", "false")).andExpect(status().isConflict());
         mvc.perform(get("/api/game-state").param("room", room)).andExpect(status().isOk());
         mvc.perform(post("/reset").with(user(player)).with(csrf()).param("version", game.getVersion())
@@ -260,6 +265,7 @@ class DemoApplicationTests {
             .andExpect(status().isOk()).andReturn()).get("id").asLong();
         assertThat(records.getById(id).getUserId()).isEqualTo(owner.getId());
         assertThat(records.getById(id).getSaveTime()).isGreaterThan(1L);
+        mvc.perform(get("/game/current").with(user(owner))).andExpect(jsonPath("$.saved").value(true));
         mvc.perform(get("/game/records").with(user(other))).andExpect(content().json("[]"));
         mvc.perform(get("/game/records").with(user(owner))).andExpect(jsonPath("$[0].username").value("owner"))
             .andExpect(jsonPath("$[0].boardState").doesNotExist());
@@ -268,10 +274,12 @@ class DemoApplicationTests {
         mvc.perform(delete("/game/delete/" + id).with(user(other)).with(csrf())).andExpect(status().isNotFound());
         mvc.perform(post("/game/load/" + id).with(user(owner)).with(csrf()).param("version", game.getVersion()))
             .andExpect(status().isOk()).andExpect(jsonPath("$.moveCount").value(0));
+        mvc.perform(get("/game/current").with(user(owner))).andExpect(jsonPath("$.saved").value(true));
         mvc.perform(get("/admin/dashboard").with(user(admin))).andExpect(status().isOk())
             .andExpect(content().string(containsString("owner")));
         mvc.perform(delete("/game/delete/" + id).with(user(admin)).with(csrf())).andExpect(status().isNoContent());
         assertThat(records.getById(id)).isNull();
+        mvc.perform(get("/game/current").with(user(owner))).andExpect(jsonPath("$.saved").value(false));
     }
 
     @Test

@@ -50,6 +50,12 @@ public class GameRecordServiceImpl extends ServiceImpl<GameRecordMapper, GameRec
     }
 
     @Override
+    public boolean existsFor(PlayerPrincipal user, Long id) {
+        return lambdaQuery().eq(GameRecord::getId, id)
+            .eq(!user.isAdmin(), GameRecord::getUserId, user.getId()).exists();
+    }
+
+    @Override
     public GameState loadFor(PlayerPrincipal user, Long id) {
         GameRecord record = getById(id);
         if (record == null || (!user.isAdmin() && !user.getId().equals(record.getUserId()))) {

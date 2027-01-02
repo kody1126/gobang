@@ -25,7 +25,8 @@ export async function api(path, method = 'GET', fields) {
     const data = await response.json().catch(() => null);
     if (!response.ok || !data) {
         const error = new Error(data?.message || '操作失败，请稍后重试');
-        error.status = response.status;
+        // 收到成功状态但响应体不完整时，写入可能已经生效，需重新读取棋盘。
+        if (!response.ok) error.status = response.status;
         throw error;
     }
     return data;

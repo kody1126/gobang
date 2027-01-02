@@ -15,10 +15,10 @@ import com.github.benmanes.caffeine.cache.RemovalCause;
 
 @Service
 public class GameStateService {
-    private record Match(GameState game, boolean shared) {
+    public record Match(GameState game, boolean shared, Long savedRecordId) {
         Match revoke() {
             // 下次邀请使用新地址，旧观众不能重新加入。盘面和手顺保持不变。
-            return shared ? new Match(game.withNewRoom(), false) : this;
+            return shared ? new Match(game.withNewRoom(), false, savedRecordId) : this;
         }
     }
 
@@ -37,7 +37,18 @@ public class GameStateService {
     }
 
     public GameState current(Long userId) {
-        return matches.get(userId, id -> new Match(GameState.start(false), false)).game();
+        return currentMatch(userId).game();
+    }
+
+    public Match currentMatch(Long userId) {
+        return matches.get(userId, id -> new Match(GameState.start(false), false, null));
+    }
+
+    public void markSaved(Long userId, String version, Long recordId) {
+        // 数据库写入期间另一页可能已经落子，不能把新局面标记为已保存。
+        matches.asMap().computeIfPresent(userId, (id, match) ->
+            match.game().getVersion().equals(version)
+                ? new Match(match.game(), match.shared(), recordId) : match);
     }
 
     public boolean isShared(GameState game) {
@@ -52,17 +63,21 @@ public class GameStateService {
         return update(userId, version, match -> {
             boolean stillShared = match.shared() && isShared(match.game());
             GameState base = match.shared() && !stillShared ? match.game().withNewRoom() : match.game();
-            return new Match(base.play(point, player), stillShared);
+            return new Match(base.play(point, player), stillShared, null);
         });
     }
 
     public GameState replace(Long userId, String version, GameState game, boolean closeShared) {
+        return replace(userId, version, game, closeShared, null);
+    }
+
+    public GameState replace(Long userId, String version, GameState game, boolean closeShared, Long savedRecordId) {
         return update(userId, version, match -> {
             // 另一页可能在确认框打开后才发出邀请，盘面版本此时仍相同。
             if (!closeShared && match.shared() && isShared(match.game())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "本局已开启观战，请重新确认");
             }
-            return new Match(game, false);
+            return new Match(game, false, savedRecordId);
         });
     }
 
@@ -71,7 +86,7 @@ public class GameStateService {
             // 若原观战快照已过期，则生成新房间地址，避免已宣告过期的旧链接复活。
             GameState target = match.shared() && !isShared(match.game())
                 ? match.game().withNewRoom() : match.game();
-            return new Match(target, true);
+            return new Match(target, true, match.savedRecordId());
         });
     }
 

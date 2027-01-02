@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.ResponseBody;
 import com.example.demo.game.GameState;
 import com.example.demo.game.Point;
 import com.example.demo.security.PlayerPrincipal;
+import com.example.demo.service.GameRecordService;
 import com.example.demo.service.GameStateService;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 
@@ -19,7 +20,9 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class GameController {
     private final GameStateService games;
-    public record CurrentGame(@JsonUnwrapped GameState game, boolean shared) {}
+    private final GameRecordService records;
+
+    public record CurrentGame(@JsonUnwrapped GameState game, boolean shared, boolean saved) {}
 
     @GetMapping({"/startgame", "/WZQ.html"})
     public String showGamePage() {
@@ -29,8 +32,9 @@ public class GameController {
     @GetMapping("/game/current")
     @ResponseBody
     public CurrentGame current(@AuthenticationPrincipal PlayerPrincipal user) {
-        GameState game = games.current(user.getId());
-        return new CurrentGame(game, games.isShared(game));
+        var match = games.currentMatch(user.getId());
+        boolean saved = match.savedRecordId() != null && records.existsFor(user, match.savedRecordId());
+        return new CurrentGame(match.game(), games.isShared(match.game()), saved);
     }
 
     @PostMapping("/move")
@@ -44,7 +48,7 @@ public class GameController {
     @PostMapping("/reset")
     @ResponseBody
     public GameState reset(@AuthenticationPrincipal PlayerPrincipal user, @RequestParam boolean aiMode,
-                           @RequestParam(defaultValue = "true") boolean closeShared,
+                           @RequestParam(defaultValue = "false") boolean closeShared,
                            @RequestParam String version) {
         return games.replace(user.getId(), version, GameState.start(aiMode), closeShared);
     }
