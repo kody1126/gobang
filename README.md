@@ -4,7 +4,7 @@
 
 Play against the computer or take turns with a friend on the same screen. Save a position, pick it up later, or invite someone to watch from a second browser. The interface is in Simplified Chinese.
 
-[Quick start](#quick-start) · [How a move works](#how-a-move-works) · [Tests](#tests) · [Deployment](#deployment)
+[Quick start](#quick-start) · [How a move works](#how-a-move-works) · [Project structure](#project-structure) · [Tests](#tests) · [Deployment](#deployment)
 
 ![A 15 by 15 Gobang board in play, with game controls and saved games on the right](docs/game.png)
 
@@ -53,6 +53,26 @@ What happens when two tabs try to play the same turn? In the current Java 17 and
 4. [ComputerPlayer](demo/src/main/java/com/example/demo/game/ComputerPlayer.java) takes an immediate win or blocks an immediate threat. Otherwise it scores open lines for both sides and favors the center on ties. A line with room for only four stones scores nothing.
 5. When you choose Save, [the save service](demo/src/main/java/com/example/demo/service/impl/GameRecordServiceImpl.java) uses MyBatis-Plus to write a snapshot to the database. On load, [GameCodec](demo/src/main/java/com/example/demo/game/GameCodec.java) checks the board and replays the available move history before replacing the active game.
 
+## Project structure
+
+```text
+gobang/
+├── demo/                             Spring Boot application
+│   ├── pom.xml                       Maven dependencies and build settings
+│   ├── src/main/java/com/example/demo/
+│   │   ├── controller/               Web pages and API endpoints
+│   │   ├── game/                     Rules, computer moves and save validation
+│   │   ├── service/                  Active games, accounts, saves and spectators
+│   │   ├── model/                    User and saved game entities
+│   │   ├── mapper/                   MyBatis database queries
+│   │   ├── security/                 Sign-in and user identity
+│   │   └── config/                   Spring Security and RabbitMQ configuration
+│   ├── src/main/resources/           Templates, JavaScript, CSS, SQL and settings
+│   ├── src/test/                     Java tests and fixtures
+│   └── e2e/                          Playwright browser tests
+└── docs/                             Game screenshot
+```
+
 ## Tests
 
 From `demo/`, run `./mvnw clean verify` to build the executable JAR and run JUnit and MockMvc tests against an isolated in-memory H2 database. The suite covers game rules, concurrent requests, save validation, sessions and spectator links.
@@ -96,14 +116,6 @@ A single instance uses Caffeine for active games and spectator snapshots. With R
 
 During a broker outage, local play continues. The publisher retries failed sends every two seconds and keeps the latest snapshot or closure per room for up to 30 minutes, with a limit of 2,000 rooms. Restarts, eviction or an offline receiver can leave a remote viewer with a stale position until the next update or expiry.
 
-### Upgrading an older installation
+## License
 
-- Back up the database first. The current script creates missing tables and preserves existing rows. Older scripts could drop the saves table. Check duplicate and empty phone numbers before adding a unique constraint to an older schema.
-- Change any published demo passwords and rotate old service credentials. Successful sign-in upgrades legacy MD5 password records to PBKDF2.
-- Older board arrays load in two-player mode. Missing move history cannot be reconstructed. Deploy the frontend and backend together and retain the backup if you need to roll back.
-
-## Related Gomoku projects
-
-For a closer look at other ways to choose a move, see [lihongxun945/gobang](https://github.com/lihongxun945/gobang) for JavaScript minimax search with alpha-beta pruning and [AlphaZero_Gomoku](https://github.com/junxiaosong/AlphaZero_Gomoku) for self-play training and Monte Carlo tree search.
-
-[MIT License](demo/LICENSE) · [Kody Yu](https://github.com/kody1126) · [Contributing](demo/.github/CONTRIBUTING.md)
+[MIT License](demo/LICENSE)
