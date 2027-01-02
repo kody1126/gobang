@@ -194,8 +194,14 @@ class DemoApplicationTests {
             .andReturn().getResponse().getHeader("ETag");
         mvc.perform(get("/api/game-state").param("room", room).header("If-None-Match", etag))
             .andExpect(status().isNotModified());
+        mvc.perform(get("/game/current").with(user(player))).andExpect(jsonPath("$.shared").value(true));
         mvc.perform(post("/reset").with(user(player)).with(csrf()).param("version", game.getVersion())
-                .param("aiMode", "true")).andExpect(status().isOk()).andExpect(jsonPath("$.aiMode").value(true));
+                .param("aiMode", "true").param("closeShared", "false")).andExpect(status().isConflict());
+        mvc.perform(get("/api/game-state").param("room", room)).andExpect(status().isOk());
+        mvc.perform(post("/reset").with(user(player)).with(csrf()).param("version", game.getVersion())
+                .param("aiMode", "true").param("closeShared", "true"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.aiMode").value(true));
+        mvc.perform(get("/game/current").with(user(player))).andExpect(jsonPath("$.shared").value(false));
         mvc.perform(get("/api/game-state").param("room", room)).andExpect(status().isNotFound());
     }
 

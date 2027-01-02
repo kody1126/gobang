@@ -64,11 +64,11 @@ class GameStateServiceTest {
     @Test
     void staleTabsCannotMoveResetOrSaveEvenAfterTurnComesBack() {
         String version = games.current(1L).getVersion();
-        GameState ai = games.replace(1L, version, GameState.start(true));
+        GameState ai = games.replace(1L, version, GameState.start(true), false);
         games.play(1L, ai.getVersion(), new Point(7, 7), "black");
         assertThatThrownBy(() -> games.play(1L, ai.getVersion(), new Point(1, 1), "black"))
             .isInstanceOf(ResponseStatusException.class);
-        assertThatThrownBy(() -> games.replace(1L, version, GameState.start(false)))
+        assertThatThrownBy(() -> games.replace(1L, version, GameState.start(false), false))
             .isInstanceOf(ResponseStatusException.class);
         assertThatThrownBy(() -> games.forSave(1L, version)).isInstanceOf(ResponseStatusException.class);
         assertThat(games.current(1L).moveCount()).isEqualTo(2);
@@ -86,10 +86,22 @@ class GameStateServiceTest {
         rooms.receive(new Broadcast(first.roomId(), first));
         assertThat(rooms.get(first.roomId())).isEqualTo(played);
         assertThat(rooms.get(second.roomId()).moveCount()).isZero();
-        GameState next = games.replace(1L, played.getVersion(), GameState.start(false));
+        GameState next = games.replace(1L, played.getVersion(), GameState.start(false), true);
         rooms.receive(new Broadcast(first.roomId(), played));
         assertThat(rooms.get(first.roomId())).isNull();
         assertThat(rooms.get(next.roomId())).isNull();
+    }
+
+    @Test
+    void sharingStartedDuringConfirmationCannotBeSilentlyReplaced() {
+        GameState original = games.current(1L);
+        assertThat(games.isShared(original)).isFalse();
+        games.share(1L, original.getVersion());
+        assertThatThrownBy(() -> games.replace(1L, original.getVersion(), GameState.start(true), false))
+            .isInstanceOfSatisfying(ResponseStatusException.class,
+                e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+        assertThat(games.current(1L)).isSameAs(original);
+        assertThat(games.isShared(original)).isTrue();
     }
 
     @Test

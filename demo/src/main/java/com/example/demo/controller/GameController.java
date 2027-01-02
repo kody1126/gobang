@@ -11,6 +11,7 @@ import com.example.demo.game.GameState;
 import com.example.demo.game.Point;
 import com.example.demo.security.PlayerPrincipal;
 import com.example.demo.service.GameStateService;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 
 import lombok.RequiredArgsConstructor;
 
@@ -18,6 +19,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class GameController {
     private final GameStateService games;
+    public record CurrentGame(@JsonUnwrapped GameState game, boolean shared) {}
 
     @GetMapping({"/startgame", "/WZQ.html"})
     public String showGamePage() {
@@ -26,8 +28,9 @@ public class GameController {
 
     @GetMapping("/game/current")
     @ResponseBody
-    public GameState current(@AuthenticationPrincipal PlayerPrincipal user) {
-        return games.current(user.getId());
+    public CurrentGame current(@AuthenticationPrincipal PlayerPrincipal user) {
+        GameState game = games.current(user.getId());
+        return new CurrentGame(game, games.isShared(game));
     }
 
     @PostMapping("/move")
@@ -41,8 +44,9 @@ public class GameController {
     @PostMapping("/reset")
     @ResponseBody
     public GameState reset(@AuthenticationPrincipal PlayerPrincipal user, @RequestParam boolean aiMode,
+                           @RequestParam(defaultValue = "true") boolean closeShared,
                            @RequestParam String version) {
-        return games.replace(user.getId(), version, GameState.start(aiMode));
+        return games.replace(user.getId(), version, GameState.start(aiMode), closeShared);
     }
 
     @PostMapping("/game/share")

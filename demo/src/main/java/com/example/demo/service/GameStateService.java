@@ -40,26 +40,36 @@ public class GameStateService {
         return matches.get(userId, id -> new Match(GameState.start(false), false)).game();
     }
 
+    public boolean isShared(GameState game) {
+        return spectators.isOpen(game.roomId());
+    }
+
     public GameState forSave(Long userId, String version) {
         return checked(matches.getIfPresent(userId), version).game();
     }
 
     public GameState play(Long userId, String version, Point point, String player) {
         return update(userId, version, match -> {
-            boolean stillShared = match.shared() && spectators.isOpen(match.game().roomId());
+            boolean stillShared = match.shared() && isShared(match.game());
             GameState base = match.shared() && !stillShared ? match.game().withNewRoom() : match.game();
             return new Match(base.play(point, player), stillShared);
         });
     }
 
-    public GameState replace(Long userId, String version, GameState game) {
-        return update(userId, version, match -> new Match(game, false));
+    public GameState replace(Long userId, String version, GameState game, boolean closeShared) {
+        return update(userId, version, match -> {
+            // 另一页可能在确认框打开后才发出邀请，盘面版本此时仍相同。
+            if (!closeShared && match.shared() && isShared(match.game())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "本局已开启观战，请重新确认");
+            }
+            return new Match(game, false);
+        });
     }
 
     public GameState share(Long userId, String version) {
         return update(userId, version, match -> {
             // 若原观战快照已过期，则生成新房间地址，避免已宣告过期的旧链接复活。
-            GameState target = match.shared() && !spectators.isOpen(match.game().roomId())
+            GameState target = match.shared() && !isShared(match.game())
                 ? match.game().withNewRoom() : match.game();
             return new Match(target, true);
         });
@@ -84,7 +94,10 @@ public class GameStateService {
     }
 
     private Match transition(Match previous, Match next) {
-        if (previous.shared() && (next == null || !next.shared())) spectators.close(previous.game().roomId());
+        boolean sameRoom = next != null && next.shared() && previous.game().roomId().equals(next.game().roomId());
+        if (previous.shared() && !sameRoom) {
+            spectators.close(previous.game().roomId());
+        }
         if (next != null && next.shared()) spectators.publish(next.game());
         return next;
     }

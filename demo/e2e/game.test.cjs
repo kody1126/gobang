@@ -61,6 +61,32 @@ test('真实浏览器对局、存档和只读观战', { timeout: 90000 }, async 
     await page.click('button.primary');
     await position(page, 0);
 
+    await t.test('空棋盘分享后，刷新和另一标签页重开均须确认关闭观战', async () => {
+        const other = await player.newPage();
+        other.setDefaultTimeout(5000);
+        await other.goto(base + '/startgame');
+        await position(other, 0);
+        await page.click('#shareButton');
+        const room = new URL(await page.inputValue('#shareDialog[open] #shareLink')).searchParams.get('room');
+        await page.keyboard.press('Escape');
+        await page.reload();
+        await position(page, 0);
+        const endpoint = base + '/api/game-state?room=' + room;
+        for (const tab of [other, page]) {
+            await tab.click('#resetButton');
+            await tab.waitForSelector('#confirmDialog[open]');
+            assert.match(await tab.innerText('#confirmText'), /关闭本局观战链接/);
+            await tab.keyboard.press('Escape');
+            await position(tab, 0);
+            assert.equal((await player.request.get(endpoint)).status(), 200);
+        }
+        await other.close();
+        await page.click('#resetButton');
+        await page.click('#confirmButton');
+        await position(page, 0);
+        assert.equal((await player.request.get(endpoint)).status(), 404);
+    });
+
     await t.test('单击只请求一次，刷新和窄屏仍可看见棋子', async () => {
         let requests = 0;
         page.on('request', request => {
@@ -153,6 +179,42 @@ test('真实浏览器对局、存档和只读观战', { timeout: 90000 }, async 
         await position(guest, 2);
         await cell(page, 1, 2).click();
         await position(guest, 4);
+    });
+    await t.test('删除其他存档保留已保存标记，删除本局存档后恢复未保存提示', async () => {
+        await page.click('#saveButton');
+        const rows = page.locator('.record-item');
+        await rows.nth(1).waitFor();
+        await rows.last().getByText('删除', { exact: true }).click();
+        await page.click('#confirmButton');
+        await rows.nth(1).waitFor({state: 'detached'});
+        await page.getByText('载入', { exact: true }).click();
+        await page.waitForSelector('#confirmDialog[open]');
+        assert.match(await page.innerText('#confirmText'), /关闭本局观战链接/);
+        assert.doesNotMatch(await page.innerText('#confirmText'), /尚未保存/);
+        await page.keyboard.press('Escape');
+        await position(page, 4);
+        await rows.first().getByText('删除', { exact: true }).click();
+        await page.click('#confirmButton');
+        await rows.first().waitFor({state: 'detached'});
+        await page.click('#resetButton');
+        await page.waitForSelector('#confirmDialog[open]');
+        assert.match(await page.innerText('#confirmText'), /尚未保存.*关闭本局观战链接/);
+        await page.keyboard.press('Escape');
+        await position(page, 4);
+    });
+    await t.test('首次同步失败时显示重试按钮，手动重试能恢复棋盘', async () => {
+        let attempts = 0;
+        await page.route('**/game/current', route => {
+            attempts++;
+            return attempts === 1 ? route.abort() : route.continue();
+        });
+        await page.reload();
+        await page.waitForSelector('#retry:visible');
+        assert.equal(attempts, 1);
+        await page.click('#retry');
+        await position(page, 4);
+        assert.equal(attempts, 2);
+        assert.ok(await page.locator('#retry').isHidden());
     });
     assert.deepEqual(errors, []);
 });
