@@ -3,6 +3,7 @@ package com.example.demo.service;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
@@ -13,10 +14,12 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.amqp.AmqpException;
 import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.TaskScheduler;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.example.demo.config.RabbitMQConfig;
@@ -124,11 +127,22 @@ class GameStateServiceTest {
         assertThat(rooms.get(rotated.roomId())).isEqualTo(rotated);
     }
 
+    private record ScheduledSend(Runnable send, Instant when) {}
+
+    private TaskScheduler scheduler(Queue<ScheduledSend> tasks) {
+        TaskScheduler scheduler = mock(TaskScheduler.class);
+        when(scheduler.schedule(any(Runnable.class), any(Instant.class))).thenAnswer(call -> {
+            tasks.add(new ScheduledSend(call.getArgument(0), call.getArgument(1)));
+            return null;
+        });
+        return scheduler;
+    }
+
     @Test
     void rabbitReceiverCoalescesMovesPerRoomAndPreservesCloseEvents() {
         RabbitTemplate rabbit = mock(RabbitTemplate.class);
-        Queue<Runnable> tasks = new ArrayDeque<>();
-        var receiver = new GameMessageReceiver(rabbit, rooms, tasks::add);
+        Queue<ScheduledSend> tasks = new ArrayDeque<>();
+        var receiver = new GameMessageReceiver(rabbit, rooms, scheduler(tasks));
 
         GameState a0 = GameState.start(false);
         GameState a1 = a0.play(new Point(7, 7), "black");
@@ -141,11 +155,55 @@ class GameStateServiceTest {
         receiver.publish(new Broadcast(b0.roomId(), b0));
         receiver.publish(new Broadcast(b0.roomId(), b1));
 
-        while (!tasks.isEmpty()) tasks.poll().run();
+        assertThat(tasks).hasSize(1);
+        tasks.remove().send().run();
+        assertThat(tasks).isEmpty();
 
         verify(rabbit).convertAndSend(RabbitMQConfig.EXCHANGE, "", new Broadcast(a0.roomId(), null));
         verify(rabbit).convertAndSend(RabbitMQConfig.EXCHANGE, "", new Broadcast(b0.roomId(), b1));
         verifyNoMoreInteractions(rabbit);
+    }
+
+    @Test
+    void failedCloseIsRetriedWithoutAnotherMoveAndRejectsAnOlderSnapshot() {
+        RabbitTemplate rabbit = mock(RabbitTemplate.class);
+        Queue<ScheduledSend> tasks = new ArrayDeque<>();
+        var receiver = new GameMessageReceiver(rabbit, rooms, scheduler(tasks));
+        GameState game = GameState.start(false);
+        Broadcast close = new Broadcast(game.roomId(), null);
+        doThrow(new AmqpException("offline")).doNothing().when(rabbit)
+            .convertAndSend(RabbitMQConfig.EXCHANGE, "", close);
+        receiver.publish(close);
+        Instant before = Instant.now();
+        tasks.remove().send().run();
+        assertThat(tasks).hasSize(1);
+        assertThat(tasks.element().when()).isAfterOrEqualTo(before.plusSeconds(2));
+        receiver.publish(new Broadcast(game.roomId(), game));
+        assertThat(tasks).hasSize(1);
+        tasks.remove().send().run();
+        assertThat(tasks).isEmpty();
+        verify(rabbit, times(2)).convertAndSend(RabbitMQConfig.EXCHANGE, "", close);
+        verifyNoMoreInteractions(rabbit);
+    }
+
+    @Test
+    void closingDuringSendDoesNotDropTheNewerNotification() {
+        RabbitTemplate rabbit = mock(RabbitTemplate.class);
+        Queue<ScheduledSend> tasks = new ArrayDeque<>();
+        var receiver = new GameMessageReceiver(rabbit, rooms, scheduler(tasks));
+        GameState game = GameState.start(false);
+        Broadcast initial = new Broadcast(game.roomId(), game);
+        Broadcast close = new Broadcast(game.roomId(), null);
+        doAnswer(call -> {
+            receiver.publish(close);
+            return null;
+        }).when(rabbit).convertAndSend(RabbitMQConfig.EXCHANGE, "", initial);
+        receiver.publish(initial);
+        tasks.remove().send().run();
+        assertThat(tasks).hasSize(1);
+        tasks.remove().send().run();
+        verify(rabbit).convertAndSend(RabbitMQConfig.EXCHANGE, "", close);
+        assertThat(tasks).isEmpty();
     }
 
     @Test

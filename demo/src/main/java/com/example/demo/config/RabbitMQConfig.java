@@ -8,7 +8,7 @@ import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
 @Configuration
 @ConditionalOnProperty(name = "gobang.rabbit.enabled", havingValue = "true")
@@ -36,12 +36,10 @@ public class RabbitMQConfig {
     }
 
     @Bean
-    ThreadPoolTaskExecutor spectatorExecutor() {
-        var executor = new ThreadPoolTaskExecutor();
-        executor.setCorePoolSize(1);
-        executor.setMaxPoolSize(1);
-        executor.setQueueCapacity(4);
-        executor.setThreadNamePrefix("spectator-");
-        return executor;
+    ThreadPoolTaskScheduler spectatorScheduler() {
+        var scheduler = new ThreadPoolTaskScheduler();
+        scheduler.setPoolSize(1);
+        scheduler.setThreadNamePrefix("spectator-");
+        return scheduler;
     }
 }

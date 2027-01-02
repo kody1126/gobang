@@ -1,8 +1,8 @@
 package com.example.demo.service;
 
+import java.time.Instant;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Executor;
+import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -12,6 +12,7 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.event.EventListener;
+import org.springframework.scheduling.TaskScheduler;
 import org.springframework.stereotype.Service;
 
 import com.example.demo.config.RabbitMQConfig;
@@ -25,34 +26,28 @@ import lombok.extern.slf4j.Slf4j;
 public class GameMessageReceiver {
     private final RabbitTemplate rabbit;
     private final GameMessageService spectators;
-    private final Executor spectatorExecutor;
-    // 按房间合并待发送快照：同一房间只保留最新状态，且关房事件（game == null）不会被覆盖或丢弃。
-    private final ConcurrentHashMap<UUID, Broadcast> pending = new ConcurrentHashMap<>();
+    private final TaskScheduler scheduler;
+    // 断线时按房间合并待发送消息，保留时限和容量与本机观战缓存一致。
+    private final ConcurrentMap<UUID, Broadcast> pending = GameMessageService.newRoomCache().asMap();
     private final AtomicBoolean draining = new AtomicBoolean();
 
     public GameMessageReceiver(RabbitTemplate rabbit, GameMessageService spectators,
-                               @Qualifier("spectatorExecutor") Executor spectatorExecutor) {
+                               @Qualifier("spectatorScheduler") TaskScheduler scheduler) {
         this.rabbit = rabbit;
         this.spectators = spectators;
-        this.spectatorExecutor = spectatorExecutor;
+        this.scheduler = scheduler;
     }
 
     @EventListener
     public void publish(Broadcast event) {
-        pending.compute(event.roomId(), (id, previous) -> {
-            if (previous == null || event.game() == null) return event;
-            if (previous.game() == null || previous.game().moveCount() > event.game().moveCount()) {
-                return previous;
-            }
-            return event;
-        });
-        scheduleDrain();
+        pending.merge(event.roomId(), event, Broadcast::latest);
+        scheduleDrain(0);
     }
 
-    private void scheduleDrain() {
+    private void scheduleDrain(long delaySeconds) {
         if (!draining.compareAndSet(false, true)) return;
         try {
-            spectatorExecutor.execute(this::drain);
+            scheduler.schedule(this::drain, Instant.now().plusSeconds(delaySeconds));
         } catch (RejectedExecutionException e) {
             draining.set(false);
             log.warn("观战广播线程暂不可用，本机观战不受影响: {}", e.getMessage());
@@ -60,23 +55,19 @@ public class GameMessageReceiver {
     }
 
     private void drain() {
+        long delaySeconds = 0;
         try {
-            while (!pending.isEmpty()) {
-                for (UUID roomId : pending.keySet()) {
-                    Broadcast snapshot = pending.remove(roomId);
-                    if (snapshot == null) continue;
-                    try {
-                        rabbit.convertAndSend(RabbitMQConfig.EXCHANGE, "", snapshot);
-                    } catch (AmqpException e) {
-                        log.warn("观战广播暂不可用，本机观战不受影响: {}", e.getMessage());
-                    }
-                }
+            for (Broadcast snapshot : pending.values()) {
+                rabbit.convertAndSend(RabbitMQConfig.EXCHANGE, "", snapshot);
+                // 发送期间若到了新落子或关房通知，留给下一轮发送。
+                pending.remove(snapshot.roomId(), snapshot);
             }
+        } catch (AmqpException e) {
+            delaySeconds = 2;
+            log.warn("观战广播暂不可用，将在 {} 秒后重试: {}", delaySeconds, e.getMessage());
         } finally {
             draining.set(false);
-            if (!pending.isEmpty()) {
-                scheduleDrain();
-            }
+            if (!pending.isEmpty()) scheduleDrain(delaySeconds);
         }
     }
 
