@@ -8,6 +8,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,6 +24,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.DigestUtils;
 
@@ -260,6 +266,44 @@ class DemoApplicationTests {
             .andExpect(content().string(containsString("owner")));
         mvc.perform(delete("/game/delete/" + id).with(user(admin)).with(csrf())).andExpect(status().isNoContent());
         assertThat(records.getById(id)).isNull();
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void concurrentSavesCanOnlyClaimTheLastSlotOnce() throws Exception {
+        PlayerPrincipal owner = account("last-slot", "USER");
+        GameState game = GameState.start(false);
+        var pool = Executors.newFixedThreadPool(8);
+        try {
+            for (int i = 0; i < 99; i++) records.saveFor(owner, game);
+            var gate = new CountDownLatch(1);
+            var results = new ArrayList<Future<Boolean>>();
+            for (int i = 0; i < 8; i++) {
+                results.add(pool.submit(() -> {
+                    assertThat(gate.await(5, TimeUnit.SECONDS)).isTrue();
+                    try {
+                        records.saveFor(owner, game);
+                        return true;
+                    } catch (IllegalArgumentException e) {
+                        assertThat(e).hasMessageContaining("100");
+                        return false;
+                    }
+                }));
+            }
+            gate.countDown();
+            int saved = 0;
+            for (Future<Boolean> result : results) if (result.get(10, TimeUnit.SECONDS)) saved++;
+            assertThat(saved).isOne();
+            var list = records.listFor(owner);
+            assertThat(list).hasSize(100);
+            records.deleteFor(owner, list.get(0).getId());
+            assertThat(records.saveFor(owner, game)).isNotNull();
+        } finally {
+            pool.shutdownNow();
+            pool.awaitTermination(5, TimeUnit.SECONDS);
+            records.lambdaUpdate().eq(GameRecord::getUserId, owner.getId()).remove();
+            users.removeById(owner.getId());
+        }
     }
 
     @Test
