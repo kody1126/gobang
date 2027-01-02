@@ -96,6 +96,18 @@ class GameStateServiceTest {
     }
 
     @Test
+    void onlyTheSavedPositionKeepsItsRecordWhenTheRoomChanges() {
+        GameState game = games.current(1L);
+        games.markSaved(1L, game.getVersion(), 10L);
+        games.share(1L, game.getVersion());
+        GameState privateGame = games.unshare(1L, game.getVersion());
+        assertThat(games.currentMatch(1L).savedRecordId()).isEqualTo(10L);
+        games.play(1L, privateGame.getVersion(), new Point(7, 7), "black");
+        games.markSaved(1L, privateGame.getVersion(), 11L);
+        assertThat(games.currentMatch(1L).savedRecordId()).isNull();
+    }
+
+    @Test
     void sharingStartedDuringConfirmationCannotBeSilentlyReplaced() {
         GameState original = games.current(1L);
         assertThat(games.isShared(original)).isFalse();

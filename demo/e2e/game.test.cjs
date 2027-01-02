@@ -52,7 +52,10 @@ test('真实浏览器对局、存档和只读观战', { timeout: 90000 }, async 
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(base + '/register');
     await page.fill('#username', '示例棋手');
-    await page.fill('#phone', '13900000001');
+    await page.fill('#phone', '1390000000');
+    assert.equal(await page.locator('#phone').evaluate(input => input.checkValidity()), false);
+    await page.fill('#phone', ' 13900000001 ');
+    assert.equal(await page.locator('#phone').evaluate(input => input.checkValidity()), true);
     await page.fill('#password', 'test-player-password');
     await page.click('button.primary');
     await page.waitForURL('**/login');
@@ -215,6 +218,65 @@ test('真实浏览器对局、存档和只读观战', { timeout: 90000 }, async 
         await position(page, 4);
         assert.equal(attempts, 2);
         assert.ok(await page.locator('#retry').isHidden());
+    });
+    await t.test('另一页删除当前存档后重开仍需确认，取消后棋盘不变', async () => {
+        await page.click('#shareButton');
+        await page.click('#revokeLink');
+        await page.getByText(/已撤销观战链接/).waitFor();
+        await page.click('#saveButton');
+        await page.waitForSelector('.record-item');
+        const other = await player.newPage();
+        await other.goto(base + '/startgame');
+        await position(other, 4);
+        await other.getByText('删除', { exact: true }).click();
+        await other.click('#confirmButton');
+        await other.waitForSelector('.record-item', {state: 'detached'});
+        await other.close();
+        await page.click('#resetButton');
+        await page.waitForFunction(() => document.querySelector('#confirmDialog').open
+            || document.querySelector('#chessBoard').getAttribute('aria-busy') === 'false');
+        assert.ok(await page.locator('#confirmDialog').isVisible());
+        assert.match(await page.innerText('#confirmText'), /尚未保存/);
+        await page.keyboard.press('Escape');
+        await position(page, 4);
+    });
+    await t.test('保存后刷新仍可直接重开', async () => {
+        await position(page, 4);
+        await page.click('#saveButton');
+        await page.getByText('棋局已保存').waitFor();
+        await page.reload();
+        await position(page, 4);
+        await page.click('#resetButton');
+        await page.waitForFunction(() => document.querySelector('#confirmDialog').open
+            || document.querySelector('#chessBoard').getAttribute('aria-busy') === 'false');
+        assert.ok(await page.locator('#confirmDialog').isHidden());
+        await position(page, 0);
+    });
+    await t.test('落子已生效但响应不完整时只同步棋盘，不重复落子', async () => {
+        let requests = 0;
+        await page.route('**/move', async route => {
+            requests++;
+            const response = await route.fetch();
+            await route.fulfill({response, body: '{"board":'});
+        });
+        await cell(page, 7, 7).click();
+        await page.waitForSelector('#statusMessage.error');
+        await page.waitForSelector('#chessBoard[aria-busy=false]');
+        assert.equal(requests, 1);
+        await position(page, 2);
+        assert.equal(await cell(page, 7, 7).locator('.piece.black').count(), 1);
+        await page.unroute('**/move');
+    });
+    await t.test('落子与自动同步同时断线时，重试前不能操作旧盘面', async () => {
+        await page.route('**/move', route => route.abort(), {times: 1});
+        await page.route('**/game/current', route => route.abort(), {times: 1});
+        await cell(page, 0, 0).click();
+        await page.waitForSelector('#retry:visible');
+        assert.ok(await page.locator('#saveButton').isDisabled());
+        await cell(page, 0, 0).click();
+        await page.click('#retry');
+        await position(page, 2);
+        assert.ok(await page.locator('#resetButton').isEnabled());
     });
     assert.deepEqual(errors, []);
 });

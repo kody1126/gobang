@@ -11,6 +11,7 @@ public interface GameRecordService extends IService<GameRecord> {
     List<GameRecord> getAllRecordsWithUsername();
     List<GameRecord> listFor(PlayerPrincipal user);
     Long saveFor(PlayerPrincipal user, GameState game);
+    boolean existsFor(PlayerPrincipal user, Long id);
     GameState loadFor(PlayerPrincipal user, Long id);
     void deleteFor(PlayerPrincipal user, Long id);
 }

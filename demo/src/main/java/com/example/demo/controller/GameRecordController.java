@@ -32,7 +32,9 @@ public class GameRecordController {
     @PostMapping("/save")
     public Map<String, Long> save(@AuthenticationPrincipal PlayerPrincipal user, @RequestParam String version) {
         GameState game = games.forSave(user.getId(), version);
-        return Map.of("id", records.saveFor(user, game));
+        Long id = records.saveFor(user, game);
+        games.markSaved(user.getId(), version, id);
+        return Map.of("id", id);
     }
 
     @GetMapping("/records")
@@ -42,11 +44,11 @@ public class GameRecordController {
 
     @PostMapping("/load/{id}")
     public GameState load(@AuthenticationPrincipal PlayerPrincipal user, @PathVariable Long id,
-                          @RequestParam(defaultValue = "true") boolean closeShared,
+                          @RequestParam(defaultValue = "false") boolean closeShared,
                           @RequestParam String version) {
         // 先查权限并完整校验存档，失败时不能清除正在进行的对局。
         GameState savedGame = records.loadFor(user, id);
-        return games.replace(user.getId(), version, savedGame, closeShared);
+        return games.replace(user.getId(), version, savedGame, closeShared, id);
     }
 
     @DeleteMapping("/delete/{id}")

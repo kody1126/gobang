@@ -1,67 +1,83 @@
-# <img src="demo/src/main/resources/static/images/gobang.svg" width="34" height="34" align="center" alt=""> 五子棋 · Gobang
+# <img src="demo/src/main/resources/static/images/gobang.svg" width="36" height="36" alt=""> Gobang
 
-一个用 Java 17 和 Spring Boot 写的五子棋 Web 应用。支持同屏双人、人机对战、保存续下和链接观战。双人模式由两位棋手在同一块屏幕上轮流操作，观众只读。
+**A browser-based Gomoku game built for an undergraduate J2EE course assignment.**
 
-![五子棋对局界面，棋盘右侧可切换模式、保存和邀请观战](docs/game.png)
+Play against the computer or take turns with a friend on the same screen. Save a position, pick it up later, or invite someone to watch from a second browser. The interface is in Simplified Chinese.
 
-## 在本机运行
+[Quick start](#quick-start) · [How a move works](#how-a-move-works) · [Project structure](#project-structure) · [Tests](#tests) · [Deployment](#deployment)
 
-安装 JDK 17。在仓库根目录执行以下命令。首次构建需要联网下载 Maven 和依赖。
+![A 15 by 15 Gobang board in play, with game controls and saved games on the right](docs/game.png)
+
+## Quick start
+
+Install **JDK 17**. The Maven Wrapper downloads Maven and the project dependencies on the first build. The local profile uses an embedded H2 database, so you can play without setting up MySQL, RabbitMQ or Node.js.
 
 ```sh
-cd demo
+git clone https://github.com/kody1126/gobang.git
+cd gobang/demo
 ./mvnw clean verify
 java -jar target/demo-0.0.1-SNAPSHOT.jar --spring.profiles.active=local
 ```
 
-Windows 下将 `./mvnw` 换成 `.\mvnw.cmd`。启动后打开 [本机首页](http://127.0.0.1:8080/)，先注册再登录。注册时只校验手机号格式，不发送短信。本地演示可使用虚构号码。
+On Windows, use `.\mvnw.cmd` in place of `./mvnw`. If port 8080 is busy, append `--server.port=8081` to the Java command and use that port in the URL.
 
-`local` 配置仅监听本机。账号和手动保存的棋局存放在启动目录下的 `.gobang/` 中，下次请从同一目录启动。演示无需另装 MySQL、RabbitMQ 或 Node.js。端口冲突时可在启动命令后加 `--server.port=8081`。
+1. Open [the local app](http://127.0.0.1:8080/). Choose the registration link below the sign-in form.
+2. Pick a username and a password of 6–128 characters. For a local demo, use a test phone number such as `13900000001`. The form checks the format and sends no SMS.
+3. Sign in with your username or phone number. Click any intersection to play Black.
 
-## 怎么下棋
+Start the app from the same directory next time. H2 stores accounts and saved games in `.gobang/` relative to the working directory.
 
-- **规则**　15 × 15 棋盘，黑棋先手，无禁手。横、竖或斜向连续五颗及以上同色棋子获胜。满盘且无人获胜为和棋。红点标记上一手，红圈标记获胜连线。
-- **操作**　点击交叉点落子，也可用 Tab 进入棋盘、方向键移动、空格或回车落子。人机对战时你执黑，电脑会优先取胜、阻挡对方成五，再比较攻防棋形。
-- **保存**　同一账号共用一局。刷新会恢复服务端进度。每个账号可保存 100 份棋局，达到上限后需先删除旧存档，已有存档会保留。长时间离开前请点「保存棋局」，未保存的进度只在内存中保留，连续 30 分钟未访问、缓存被淘汰或服务重启后可能丢失。
-- **观战**　点「邀请观战」后，持有链接的人无需登录即可看到本局。可在同一弹窗撤销链接并继续下棋，下次邀请会生成新链接。重新开局、切换模式或载入存档也会关闭原链接。观战快照在 30 分钟内未更新会过期。本机演示可用另一个浏览器打开链接，跨设备需使用双方都能访问的站点地址。
-- **账号**　点击右上角用户名可修改密码。更改后需要重新登录。管理员可查看和删除所有存档、管理用户，仍有关联存档的账号可禁用。
+## Play a game
 
-## 使用 MySQL
+Black moves first on a **15 × 15** board. Five or more consecutive stones of one color win horizontally, vertically or diagonally. There are no forbidden moves. A full board without a winner is a draw.
 
-不指定 `local` 时使用 MySQL。首次部署用有建库权限的账号执行脚本，应用使用对 `gobang_db` 有读写权限的独立账号。以下命令均在 `demo/` 下执行。
+| Mode | What to try |
+| --- | --- |
+| Two players | Alternate Black and White on one device. Use Tab to enter the board, the arrow keys to move, and Enter or Space to place a stone. |
+| Computer | Play Black. The computer replies as White unless your move ends the game. |
+| Spectator | Open an invitation in a private window to watch the board and move history without signing in. Spectators cannot place stones. |
 
-```sh
-mysql -u root -p < src/main/resources/db/init-database.sql
+**Try a nine-move game.** In two-player mode, start at the top left. Alternate between the first two rows, moving one column to the right after each pair of stones. Play `A1 A2 B1 B2 C1 C2 D1 D2`, then save. Black wins with `E1`. Load the save and try a different ninth move.
+
+**Save before leaving.** Each account has one active game and up to 100 manual saves. Refreshing the page restores the active game. The server can discard it after 30 minutes of inactivity, on cache eviction or at shutdown.
+
+**Control who can watch.** Anyone with the link can watch until you revoke it, start over, switch modes or load a save. You can revoke an invitation without losing your position. A spectator snapshot expires after 30 minutes without updates. Local mode listens on the loopback interface, so use two windows on the same computer for the demo.
+
+## How a move works
+
+What happens when two tabs try to play the same turn? In the current Java 17 and Spring Boot 3.5 implementation, the server owns the position and the browser displays the result.
+
+1. [The browser](demo/src/main/resources/static/JS/wuziqi.js) sends the coordinates, player color and board version to [Spring MVC](demo/src/main/java/com/example/demo/controller/GameController.java). Thymeleaf renders the page and Spring Security manages sign-in, roles and CSRF protection.
+2. [GameStateService](demo/src/main/java/com/example/demo/service/GameStateService.java) checks the version and applies the move atomically for that account. If two tabs play the same turn, the second gets HTTP 409 and reloads the current position.
+3. [GameRules](demo/src/main/java/com/example/demo/game/GameRules.java) checks the four lines through the new stone. A single move can complete several winning lines. The board highlights all of them.
+4. [ComputerPlayer](demo/src/main/java/com/example/demo/game/ComputerPlayer.java) takes an immediate win or blocks an immediate threat. Otherwise it scores open lines for both sides and favors the center on ties. A line with room for only four stones scores nothing.
+5. When you choose Save, [the save service](demo/src/main/java/com/example/demo/service/impl/GameRecordServiceImpl.java) uses MyBatis-Plus to write a snapshot to the database. On load, [GameCodec](demo/src/main/java/com/example/demo/game/GameCodec.java) checks the board and replays the available move history before replacing the active game.
+
+## Project structure
+
+```text
+gobang/
+├── demo/                             Spring Boot application
+│   ├── pom.xml                       Maven dependencies and build settings
+│   ├── src/main/java/com/example/demo/
+│   │   ├── controller/               Web pages and API endpoints
+│   │   ├── game/                     Rules, computer moves and save validation
+│   │   ├── service/                  Active games, accounts, saves and spectators
+│   │   ├── model/                    User and saved game entities
+│   │   ├── mapper/                   MyBatis database queries
+│   │   ├── security/                 Sign-in and user identity
+│   │   └── config/                   Spring Security and RabbitMQ configuration
+│   ├── src/main/resources/           Templates, JavaScript, CSS, SQL and settings
+│   ├── src/test/                     Java tests and fixtures
+│   └── e2e/                          Playwright browser tests
+└── docs/                             Game screenshot
 ```
 
-通过进程环境提供配置，避免将口令写入仓库。随后运行 `java -jar target/demo-0.0.1-SNAPSHOT.jar`。
+## Tests
 
-| 环境变量 | 用途 |
-| --- | --- |
-| `DB_USER`、`DB_PASSWORD` | MySQL 应用账号和密码，用户名默认 `gobang` |
-| `SPRING_DATASOURCE_URL` | 自定义 JDBC 地址，默认连接本机 3306 端口的 `gobang_db` |
-| `GOBANG_ADMIN_PASSWORD` | 首次启动时可选。仅当不存在 `admin` 时创建管理员，创建后可移除该变量 |
-| `GOBANG_RABBIT_ENABLED` | 设为 `true` 后通过 RabbitMQ 分发已分享的观战快照，默认关闭 |
-| `SPRING_RABBITMQ_HOST`、`SPRING_RABBITMQ_PORT`、`SPRING_RABBITMQ_USERNAME`、`SPRING_RABBITMQ_PASSWORD` | RabbitMQ 连接参数 |
+From `demo/`, run `./mvnw clean verify` to build the executable JAR and run JUnit and MockMvc tests against an isolated in-memory H2 database. The suite covers game rules, concurrent requests, save validation, sessions and spectator links.
 
-### 从旧版升级
-
-1. 先备份数据库。原版初始化脚本会删除存档表，请使用[本版脚本](demo/src/main/resources/db/init-database.sql)。已有完整表结构的数据库可直接沿用。本版只创建缺失的表，不改写旧表或已有账号。新表的手机号有唯一约束，旧表需要先核对空字符串和重复手机号再自行添加约束。多个账号共用同一号码时，请分别用用户名登录。
-2. 原来公开的默认账号不会被自动删除或重置。若还在使用，请在对外开放前修改密码，同时轮换曾写入版本库的服务口令。旧 MD5 密码在成功登录后升级为 Spring Security 的 PBKDF2 格式。新库不预置通用密码。
-3. 旧档的二维数组可直接载入。没有记录的历史手顺无法还原，按同屏双人继续。新档保留模式和已知手顺。旧版无法识别新密码和新存档格式，回滚时请配合备份。
-4. 页面和后端应一起升级。落子、重开、存档和读档使用带 CSRF 令牌及棋局版本的 POST 请求。删除存档使用带 CSRF 令牌的 DELETE 请求。旧版由浏览器上传整个棋盘的写入接口已移除。
-
-### 可选的多实例观战
-
-单进程直接在本机分发已分享的快照。开启 RabbitMQ 后，每个实例使用独立临时队列监听 `gobang.spectators`，本机先更新，跨实例异步广播。消息服务离线时可继续下棋和本机观战。发送失败后，发布端每隔 2 秒重试，每个房间只保留最新快照或关闭通知。待发缓存最多容纳 2,000 个房间，保留 30 分钟。进程重启、缓存淘汰或接收端离线都可能使远端暂时显示旧局面，直至重新同步或过期。
-
-登录会话和活动棋局仍在各自进程中，负载均衡需让同一棋手固定访问其原实例。新上线的实例要等下一次落子或重新邀请后才能收到快照。
-
-## 测试与代码
-
-`./mvnw clean verify` 使用独立的 H2 内存库，覆盖胜负与和棋、电脑落子、旧档转换、并发冲突、权限和观战，不依赖外部数据库或消息服务。
-
-可选的浏览器测试使用 Node.js 20+ 和 Playwright。先完成上面的构建，在 `demo/` 目录下执行以下命令。
+For browser tests, build the JAR first, install Node.js 20 or later, then run the following commands from `demo/`.
 
 ```sh
 cd e2e
@@ -70,14 +86,36 @@ npx playwright install chromium
 npm test
 ```
 
-测试自动在随机本机端口启动 JAR，使用独立的内存数据库，结束时关闭服务。已有 Chromium 时可通过 `CHROMIUM_PATH` 指定可执行文件并跳过浏览器安装。
+[The Playwright suite](demo/e2e/game.test.cjs) starts the JAR on a random loopback port with a fresh database and stops it afterwards. Set `CHROMIUM_PATH` to an existing Chromium executable to skip the browser download.
 
-| 位置 | 职责 |
+## Deployment
+
+### MySQL
+
+Without the `local` profile, the application expects MySQL. From `demo/`, run the [schema script](demo/src/main/resources/db/init-database.sql) once with an account that can create the database and tables.
+
+```sh
+mysql -u root -p < src/main/resources/db/init-database.sql
+```
+
+Create a separate application account with read and write access to `gobang_db`. Supply credentials through the process environment, then run `java -jar target/demo-0.0.1-SNAPSHOT.jar`.
+
+| Environment variable | Purpose |
 | --- | --- |
-| [game](demo/src/main/java/com/example/demo/game) | 连线判断、电脑选点、局面快照和存档校验 |
-| [service](demo/src/main/java/com/example/demo/service) | Caffeine 按账号原子更新、存档权限和观战广播 |
-| [controller](demo/src/main/java/com/example/demo/controller) | Spring MVC 接口、登录注册及管理功能 |
-| [resources](demo/src/main/resources) | Thymeleaf 页面、原生 JavaScript、CSS、SQL 与环境配置 |
-| [test](demo/src/test) · [e2e](demo/e2e) | JUnit、MockMvc 与浏览器回归测试 |
+| `DB_USER`, `DB_PASSWORD` | MySQL credentials. The default username is `gobang`. |
+| `SPRING_DATASOURCE_URL` | Override the JDBC URL. The default points to `gobang_db` on `localhost:3306`. |
+| `GOBANG_ADMIN_PASSWORD` | Optionally create the initial `admin` account if missing. Remove the variable after setup. |
+| `GOBANG_RABBIT_ENABLED` | Set to `true` to broadcast spectator updates across instances. Defaults to `false`. |
+| `SPRING_RABBITMQ_HOST`, `SPRING_RABBITMQ_PORT`, `SPRING_RABBITMQ_USERNAME`, `SPRING_RABBITMQ_PASSWORD` | Connection settings for the optional RabbitMQ broker. |
 
-作者 [Kody Yu](https://github.com/kody1126) · [贡献指南](demo/.github/CONTRIBUTING.md) · [MIT 许可证](demo/LICENSE)
+Administrators can manage users, review and delete saved games, and access the configured Actuator endpoints. A fresh database has no preset users.
+
+### Spectators across instances
+
+A single instance uses Caffeine for active games and spectator snapshots. With RabbitMQ enabled, each instance binds a temporary queue to the `gobang.spectators` fanout exchange. Keep each player on the same instance because sessions and live games remain in memory.
+
+During a broker outage, local play continues. The publisher retries failed sends every two seconds and keeps the latest snapshot or closure per room for up to 30 minutes, with a limit of 2,000 rooms. Restarts, eviction or an offline receiver can leave a remote viewer with a stale position until the next update or expiry.
+
+## License
+
+[MIT License](demo/LICENSE)
