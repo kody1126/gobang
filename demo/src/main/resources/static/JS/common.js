@@ -17,7 +17,9 @@ export async function api(path, method = 'GET', fields) {
     }
     if (response.redirected || response.status === 401 || response.status === 403) {
         location.assign(url('login?expired'));
-        throw new Error('登录已过期，请重新登录');
+        const error = new Error('登录已过期，请重新登录');
+        error.status = response.redirected ? 401 : response.status;
+        throw error;
     }
     if (response.status === 204) return;
     const data = await response.json().catch(() => null);

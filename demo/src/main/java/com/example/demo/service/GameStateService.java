@@ -45,7 +45,11 @@ public class GameStateService {
     }
 
     public GameState play(Long userId, String version, Point point, String player) {
-        return update(userId, version, match -> new Match(match.game().play(point, player), match.shared()));
+        return update(userId, version, match -> {
+            boolean stillShared = match.shared() && spectators.isOpen(match.game().roomId());
+            GameState base = match.shared() && !stillShared ? match.game().withNewRoom() : match.game();
+            return new Match(base.play(point, player), stillShared);
+        });
     }
 
     public GameState replace(Long userId, String version, GameState game) {
@@ -53,7 +57,12 @@ public class GameStateService {
     }
 
     public GameState share(Long userId, String version) {
-        return update(userId, version, match -> new Match(match.game(), true));
+        return update(userId, version, match -> {
+            // 若原观战快照已过期，则生成新房间地址，避免已宣告过期的旧链接复活。
+            GameState target = match.shared() && !spectators.isOpen(match.game().roomId())
+                ? match.game().withNewRoom() : match.game();
+            return new Match(target, true);
+        });
     }
 
     public GameState unshare(Long userId, String version) {

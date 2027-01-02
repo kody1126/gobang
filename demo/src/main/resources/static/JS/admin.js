@@ -8,7 +8,9 @@ document.querySelectorAll('[data-record]').forEach(button => {
             await api('game/delete/' + button.dataset.record, 'DELETE');
             location.reload();
         } catch (error) {
-            byId('statusMessage').textContent = error.message;
+            const status = byId('statusMessage');
+            status.textContent = error.message;
+            status.classList.add('error');
             button.disabled = false;
         }
     });

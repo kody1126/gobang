@@ -20,7 +20,8 @@ public class CustomUserDetailsService implements UserDetailsService, UserDetails
 
     @Override
     public UserDetails loadUserByUsername(String login) {
-        User user = UserService.isPhone(login) ? users.getByPhone(login) : users.getByUsername(login);
+        String key = login == null ? "" : login.strip();
+        User user = UserService.isPhone(key) ? users.getByPhone(key) : users.getByUsername(key);
         if (user == null) {
             throw new UsernameNotFoundException("用户不存在");
         }
@@ -35,9 +36,10 @@ public class CustomUserDetailsService implements UserDetailsService, UserDetails
             .eq(User::getPassword, current.getPassword())
             .set(User::getPassword, encodedPassword)
             .update();
-        if (!updated) {
+        User refreshed = updated ? users.getById(id) : null;
+        if (refreshed == null) {
             throw new AuthenticationServiceException("账号已变更，请重新登录");
         }
-        return new PlayerPrincipal(users.getById(id));
+        return new PlayerPrincipal(refreshed);
     }
 }

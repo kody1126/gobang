@@ -1,8 +1,9 @@
 package com.example.demo.game;
 
-import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 final class GameRules {
     static final int SIZE = 15;
@@ -31,19 +32,18 @@ final class GameRules {
     // 自由五子棋，长连也算赢。正常落子只需要检查经过最后一手的四条线。
     static List<Point> winningLine(String[][] board, int x, int y) {
         String color = board[y][x];
+        Set<Point> winning = new LinkedHashSet<>();
         for (int[] direction : DIRECTIONS) {
             int dx = direction[0], dy = direction[1];
             int before = count(board, x, y, -dx, -dy, color);
             int after = count(board, x, y, dx, dy, color);
             if (before + 1 + after >= 5) {
-                List<Point> line = new ArrayList<>();
                 for (int i = -before; i <= after; i++) {
-                    line.add(new Point(x + dx * i, y + dy * i));
+                    winning.add(new Point(x + dx * i, y + dy * i));
                 }
-                return line;
             }
         }
-        return List.of();
+        return winning.isEmpty() ? List.of() : List.copyOf(winning);
     }
 
     private static List<Point> findWin(String[][] board) {
@@ -89,7 +89,7 @@ final class GameRules {
         for (Point point : line) {
             if (!last.equals(previous[point.y()][point.x()])) break;
             previous[point.y()][point.x()] = null;
-            if (findWin(previous).isEmpty()) return line;
+            if (findWin(previous).isEmpty()) return winningLine(board, point.x(), point.y());
             previous[point.y()][point.x()] = last;
         }
         throw new IllegalArgumentException("存档胜负与落子顺序矛盾");

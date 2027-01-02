@@ -67,6 +67,7 @@ class GameCodecTest {
         for (int i = 0; i < 8; i++) board[0][i * 2] = WHITE;
         GameState restored = codec.decode(json.writeValueAsString(board), WHITE);
         assertThat(restored.getWinner()).isEqualTo(BLACK);
+        assertThat(restored.winningLine()).hasSize(9);
     }
 
     @ParameterizedTest

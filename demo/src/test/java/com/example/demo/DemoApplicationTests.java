@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
@@ -106,6 +107,42 @@ class DemoApplicationTests {
                 .param("confirmation", "updated-value"))
             .andExpect(redirectedUrl("/login?changed")).andExpect(unauthenticated());
         assertThat(passwords.matches("updated-value", users.getByUsername("old").getPassword())).isTrue();
+    }
+
+    @Test
+    void passwordChangeShowsChangedNoticeOnCurrentSessionAndExpiresOtherSessions() throws Exception {
+        users.createUser("multi", "previous-value", null, "USER");
+        MockHttpSession current = (MockHttpSession) mvc.perform(post("/login").with(csrf())
+                .param("username", "multi").param("password", "previous-value"))
+            .andExpect(authenticated()).andReturn().getRequest().getSession(false);
+        MockHttpSession other = (MockHttpSession) mvc.perform(post("/login").with(csrf())
+                .param("username", "multi").param("password", "previous-value"))
+            .andExpect(authenticated()).andReturn().getRequest().getSession(false);
+
+        mvc.perform(post("/account/password").session(current).with(csrf())
+                .param("currentPassword", "previous-value").param("newPassword", "updated-value")
+                .param("confirmation", "updated-value"))
+            .andExpect(redirectedUrl("/login?changed"));
+        mvc.perform(get("/login?changed").session(current))
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("密码已修改，请重新登录")));
+        mvc.perform(get("/startgame").session(other))
+            .andExpect(redirectedUrl("/login?expired"));
+    }
+
+    @Test
+    void registrationAndLoginTrimWhitespaceAndActuatorRequiresAdmin() throws Exception {
+        mvc.perform(post("/register").with(csrf()).param("username", "  空格用户  ")
+                .param("phone", " 13900000009 ").param("password", "a-test-password"))
+            .andExpect(redirectedUrl("/login"));
+        mvc.perform(post("/login").with(csrf()).param("username", " 13900000009 ")
+                .param("password", "a-test-password"))
+            .andExpect(authenticated().withUsername("空格用户"));
+
+        PlayerPrincipal regular = account("regular", "USER");
+        PlayerPrincipal admin = account("sysadmin", "ADMIN");
+        mvc.perform(get("/actuator/health").with(user(regular))).andExpect(status().isForbidden());
+        mvc.perform(get("/actuator/health").with(user(admin))).andExpect(status().isOk());
     }
 
     @Test

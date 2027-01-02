@@ -37,6 +37,9 @@ final class ComputerPlayer {
             int right = count(board, x, y, dx, dy, color);
             int length = 1 + left + right;
             if (length >= 5) return WIN;
+            int space = 1 + available(board, x, y, -dx, -dy, color)
+                          + available(board, x, y, dx, dy, color);
+            if (space < 5) continue;
             int open = empty(board, x - (left + 1) * dx, y - (left + 1) * dy)
                      + empty(board, x + (right + 1) * dx, y + (right + 1) * dy);
             if (open == 0) continue;
@@ -48,6 +51,15 @@ final class ComputerPlayer {
             };
         }
         return score;
+    }
+
+    private static int available(String[][] board, int x, int y, int dx, int dy, String color) {
+        int span = 0;
+        for (x += dx, y += dy; span < 4 && inside(x, y) && (board[y][x] == null || color.equals(board[y][x]));
+                x += dx, y += dy) {
+            span++;
+        }
+        return span;
     }
 
     private static int empty(String[][] board, int x, int y) {

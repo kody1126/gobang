@@ -1,20 +1,25 @@
 package com.example.demo.service;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Queue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.amqp.core.MessageProperties;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.example.demo.config.RabbitMQConfig;
 import com.example.demo.game.GameState;
 import com.example.demo.game.Point;
 import com.example.demo.service.GameMessageService.Broadcast;
@@ -85,6 +90,50 @@ class GameStateServiceTest {
         rooms.receive(new Broadcast(first.roomId(), played));
         assertThat(rooms.get(first.roomId())).isNull();
         assertThat(rooms.get(next.roomId())).isNull();
+    }
+
+    @Test
+    void expiredSpectatorRoomDoesNotResurrectOnSubsequentPlayOrShare() {
+        GameState initial = games.current(1L);
+        games.share(1L, initial.getVersion());
+        // 模拟观战缓存已过期/被关闭
+        rooms.close(initial.roomId());
+        assertThat(rooms.isOpen(initial.roomId())).isFalse();
+
+        GameState afterPlay = games.play(1L, initial.getVersion(), new Point(7, 7), "black");
+        assertThat(afterPlay.roomId()).isNotEqualTo(initial.roomId());
+        assertThat(rooms.get(initial.roomId())).isNull();
+
+        GameState reshared = games.share(1L, afterPlay.getVersion());
+        assertThat(rooms.get(reshared.roomId())).isEqualTo(reshared);
+        rooms.close(reshared.roomId());
+        GameState rotated = games.share(1L, reshared.getVersion());
+        assertThat(rotated.roomId()).isNotEqualTo(reshared.roomId());
+        assertThat(rooms.get(rotated.roomId())).isEqualTo(rotated);
+    }
+
+    @Test
+    void rabbitReceiverCoalescesMovesPerRoomAndPreservesCloseEvents() {
+        RabbitTemplate rabbit = mock(RabbitTemplate.class);
+        Queue<Runnable> tasks = new ArrayDeque<>();
+        var receiver = new GameMessageReceiver(rabbit, rooms, tasks::add);
+
+        GameState a0 = GameState.start(false);
+        GameState a1 = a0.play(new Point(7, 7), "black");
+        GameState b0 = GameState.start(false);
+        GameState b1 = b0.play(new Point(3, 3), "black");
+
+        receiver.publish(new Broadcast(a0.roomId(), a0));
+        receiver.publish(new Broadcast(a0.roomId(), a1));
+        receiver.publish(new Broadcast(a0.roomId(), null));
+        receiver.publish(new Broadcast(b0.roomId(), b0));
+        receiver.publish(new Broadcast(b0.roomId(), b1));
+
+        while (!tasks.isEmpty()) tasks.poll().run();
+
+        verify(rabbit).convertAndSend(RabbitMQConfig.EXCHANGE, "", new Broadcast(a0.roomId(), null));
+        verify(rabbit).convertAndSend(RabbitMQConfig.EXCHANGE, "", new Broadcast(b0.roomId(), b1));
+        verifyNoMoreInteractions(rabbit);
     }
 
     @Test

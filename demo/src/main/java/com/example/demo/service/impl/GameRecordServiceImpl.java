@@ -19,6 +19,8 @@ import lombok.RequiredArgsConstructor;
 @Service
 @RequiredArgsConstructor
 public class GameRecordServiceImpl extends ServiceImpl<GameRecordMapper, GameRecord> implements GameRecordService {
+    private static final long MAX_RECORDS_PER_USER = 100;
+
     private final GameCodec codec;
 
     @Override
@@ -33,6 +35,9 @@ public class GameRecordServiceImpl extends ServiceImpl<GameRecordMapper, GameRec
 
     @Override
     public Long saveFor(PlayerPrincipal user, GameState game) {
+        if (lambdaQuery().eq(GameRecord::getUserId, user.getId()).count() >= MAX_RECORDS_PER_USER) {
+            throw new IllegalArgumentException("最多保存 " + MAX_RECORDS_PER_USER + " 份棋局，请先删除旧存档");
+        }
         GameRecord record = new GameRecord(codec.encode(game), game.getCurrentPlayer(), System.currentTimeMillis());
         record.setUserId(user.getId());
         if (!save(record)) throw new IllegalStateException("保存失败");

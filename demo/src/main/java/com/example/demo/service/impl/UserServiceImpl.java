@@ -55,6 +55,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     @Override
     public void createUser(String username, String password, String phone, String role) {
         String name = username.strip();
+        String normalizedPhone = phone == null ? null : phone.strip();
         if (name.isEmpty() || name.length() > 50 || UserService.isPhone(name)) {
             throw new IllegalArgumentException("用户名应为 1 至 50 个字符，不能使用手机号作为用户名");
         }
@@ -63,16 +64,16 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
             throw new IllegalArgumentException("用户名或角色不可用");
         }
         validatePassword(password);
-        if (phone != null && !UserService.isPhone(phone)) {
+        if (normalizedPhone != null && !UserService.isPhone(normalizedPhone)) {
             throw new IllegalArgumentException("请输入正确的 11 位手机号");
         }
         String duplicate = "用户名或手机号已被使用";
         if (lambdaQuery().eq(User::getUsername, name)
-                .or(phone != null, query -> query.eq(User::getPhone, phone)).exists()) {
+                .or(normalizedPhone != null, query -> query.eq(User::getPhone, normalizedPhone)).exists()) {
             throw new IllegalArgumentException(duplicate);
         }
         try {
-            save(new User(name, passwords.encode(password), role, phone));
+            save(new User(name, passwords.encode(password), role, normalizedPhone));
         } catch (DuplicateKeyException e) {
             throw new IllegalArgumentException(duplicate);
         }

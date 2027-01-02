@@ -2,6 +2,7 @@ package com.example.demo.controller;
 
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
 
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.session.SessionInformation;
@@ -43,7 +44,14 @@ public class AccountController {
             flash.addFlashAttribute("error", e.getMessage());
             return "redirect:/account/password";
         }
-        sessions.getAllSessions(player, false).forEach(SessionInformation::expireNow);
+        HttpSession currentSession = request.getSession(false);
+        String currentSessionId = currentSession == null ? null : currentSession.getId();
+        sessions.getAllSessions(player, false).stream()
+            .filter(info -> !info.getSessionId().equals(currentSessionId))
+            .forEach(SessionInformation::expireNow);
+        if (currentSessionId != null) {
+            sessions.removeSessionInformation(currentSessionId);
+        }
         request.logout();
         return "redirect:/login?changed";
     }

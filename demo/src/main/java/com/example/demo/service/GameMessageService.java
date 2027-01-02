@@ -50,4 +50,8 @@ public class GameMessageService {
         Broadcast room = rooms.getIfPresent(roomId);
         return room == null ? null : room.game();
     }
+
+    public boolean isOpen(UUID roomId) {
+        return get(roomId) != null;
+    }
 }
