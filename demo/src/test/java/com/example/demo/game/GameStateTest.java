@@ -97,6 +97,31 @@ class GameStateTest {
     }
 
     @Test
+    void singleMoveCompletingTwoLinesHighlightsAllWinningStones() {
+        String[][] board = new String[SIZE][SIZE];
+        for (int i = 5; i <= 9; i++) {
+            if (i != 7) board[7][i] = board[i][7] = BLACK;
+        }
+        for (int i = 0; i < 8; i++) board[0][i * 2] = WHITE;
+        GameState won = GameState.fromBoard(board, false).play(new Point(7, 7), BLACK);
+        assertThat(won.getWinner()).isEqualTo(BLACK);
+        assertThat(won.winningLine()).hasSize(9);
+    }
+
+    @Test
+    void computerIgnoresDeadCornerCorridorThatCannotReachFive() {
+        String[][] board = new String[SIZE][SIZE];
+        // 第一行 (0,0)-(3,0) 被白子堵在 (4,0)，仅有 4 格，绝无可能成五。
+        board[0][2] = BLACK;
+        board[0][3] = BLACK;
+        board[0][4] = WHITE;
+        // 棋盘中央附近仅有一颗普通黑子（可构成活二）。
+        board[7][7] = BLACK;
+        Point move = ComputerPlayer.choose(board);
+        assertThat(move).isNotEqualTo(new Point(1, 0));
+    }
+
+    @Test
     void computerDoesNotRespondAfterHumanWins() {
         String[][] board = new String[SIZE][SIZE];
         for (int i = 0; i < 4; i++) {

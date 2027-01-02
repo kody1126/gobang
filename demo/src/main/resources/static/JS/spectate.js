@@ -45,6 +45,7 @@ async function refresh() {
             cache: 'no-store'
         });
         if (response.status === 404) {
+            status.classList.remove('error');
             // 刚生成的链接可能比观战广播更早到达另一实例。已同步过的棋局则立即关闭。
             if (!etag && initialMisses < 2) {
                 initialMisses++;

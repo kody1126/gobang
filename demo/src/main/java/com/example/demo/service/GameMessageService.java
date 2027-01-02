@@ -16,11 +16,21 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class GameMessageService {
     /** game 为 null 表示该观战链接已关闭。 */
-    public record Broadcast(UUID roomId, GameState game) {}
+    public record Broadcast(UUID roomId, GameState game) {
+        // 已关闭的房间不能被迟到的快照重新打开，落子数也不能回退。
+        static Broadcast latest(Broadcast previous, Broadcast incoming) {
+            if (previous.game == null) return previous;
+            if (incoming.game == null) return incoming;
+            return previous.game.moveCount() > incoming.game.moveCount() ? previous : incoming;
+        }
+    }
 
     private final ApplicationEventPublisher events;
-    private final Cache<UUID, Broadcast> rooms = Caffeine.newBuilder()
-        .expireAfterWrite(Duration.ofMinutes(30)).maximumSize(2000).build();
+    private final Cache<UUID, Broadcast> rooms = newRoomCache();
+
+    static Cache<UUID, Broadcast> newRoomCache() {
+        return Caffeine.newBuilder().expireAfterWrite(Duration.ofMinutes(30)).maximumSize(2000).build();
+    }
 
     public void publish(GameState state) {
         send(new Broadcast(state.roomId(), state));
@@ -36,18 +46,15 @@ public class GameMessageService {
     }
 
     public void receive(Broadcast event) {
-        // 消息可能重复或迟到。已结束的房间不能被旧消息重新打开。
-        rooms.asMap().compute(event.roomId(), (id, previous) -> {
-            if (previous == null || event.game() == null) return event;
-            if (previous.game() == null || previous.game().moveCount() > event.game().moveCount()) {
-                return previous;
-            }
-            return event;
-        });
+        rooms.asMap().merge(event.roomId(), event, Broadcast::latest);
     }
 
     public GameState get(UUID roomId) {
         Broadcast room = rooms.getIfPresent(roomId);
         return room == null ? null : room.game();
+    }
+
+    public boolean isOpen(UUID roomId) {
+        return get(roomId) != null;
     }
 }

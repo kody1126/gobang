@@ -8,16 +8,23 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.DigestUtils;
 
@@ -109,6 +116,42 @@ class DemoApplicationTests {
     }
 
     @Test
+    void passwordChangeShowsChangedNoticeOnCurrentSessionAndExpiresOtherSessions() throws Exception {
+        users.createUser("multi", "previous-value", null, "USER");
+        MockHttpSession current = (MockHttpSession) mvc.perform(post("/login").with(csrf())
+                .param("username", "multi").param("password", "previous-value"))
+            .andExpect(authenticated()).andReturn().getRequest().getSession(false);
+        MockHttpSession other = (MockHttpSession) mvc.perform(post("/login").with(csrf())
+                .param("username", "multi").param("password", "previous-value"))
+            .andExpect(authenticated()).andReturn().getRequest().getSession(false);
+
+        mvc.perform(post("/account/password").session(current).with(csrf())
+                .param("currentPassword", "previous-value").param("newPassword", "updated-value")
+                .param("confirmation", "updated-value"))
+            .andExpect(redirectedUrl("/login?changed"));
+        mvc.perform(get("/login?changed").session(current))
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("密码已修改，请重新登录")));
+        mvc.perform(get("/startgame").session(other))
+            .andExpect(redirectedUrl("/login?expired"));
+    }
+
+    @Test
+    void registrationAndLoginTrimWhitespaceAndActuatorRequiresAdmin() throws Exception {
+        mvc.perform(post("/register").with(csrf()).param("username", "  空格用户  ")
+                .param("phone", " 13900000009 ").param("password", "a-test-password"))
+            .andExpect(redirectedUrl("/login"));
+        mvc.perform(post("/login").with(csrf()).param("username", " 13900000009 ")
+                .param("password", "a-test-password"))
+            .andExpect(authenticated().withUsername("空格用户"));
+
+        PlayerPrincipal regular = account("regular", "USER");
+        PlayerPrincipal admin = account("sysadmin", "ADMIN");
+        mvc.perform(get("/actuator/health").with(user(regular))).andExpect(status().isForbidden());
+        mvc.perform(get("/actuator/health").with(user(admin))).andExpect(status().isOk());
+    }
+
+    @Test
     void writesRequireCsrfAndOldGetRequestsCannotClearState() throws Exception {
         PlayerPrincipal player = account("A", "USER");
         mvc.perform(get("/game/current").header("X-Requested-With", "XMLHttpRequest"))
@@ -151,8 +194,14 @@ class DemoApplicationTests {
             .andReturn().getResponse().getHeader("ETag");
         mvc.perform(get("/api/game-state").param("room", room).header("If-None-Match", etag))
             .andExpect(status().isNotModified());
+        mvc.perform(get("/game/current").with(user(player))).andExpect(jsonPath("$.shared").value(true));
         mvc.perform(post("/reset").with(user(player)).with(csrf()).param("version", game.getVersion())
-                .param("aiMode", "true")).andExpect(status().isOk()).andExpect(jsonPath("$.aiMode").value(true));
+                .param("aiMode", "true").param("closeShared", "false")).andExpect(status().isConflict());
+        mvc.perform(get("/api/game-state").param("room", room)).andExpect(status().isOk());
+        mvc.perform(post("/reset").with(user(player)).with(csrf()).param("version", game.getVersion())
+                .param("aiMode", "true").param("closeShared", "true"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.aiMode").value(true));
+        mvc.perform(get("/game/current").with(user(player))).andExpect(jsonPath("$.shared").value(false));
         mvc.perform(get("/api/game-state").param("room", room)).andExpect(status().isNotFound());
     }
 
@@ -223,6 +272,44 @@ class DemoApplicationTests {
             .andExpect(content().string(containsString("owner")));
         mvc.perform(delete("/game/delete/" + id).with(user(admin)).with(csrf())).andExpect(status().isNoContent());
         assertThat(records.getById(id)).isNull();
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void concurrentSavesCanOnlyClaimTheLastSlotOnce() throws Exception {
+        PlayerPrincipal owner = account("last-slot", "USER");
+        GameState game = GameState.start(false);
+        var pool = Executors.newFixedThreadPool(8);
+        try {
+            for (int i = 0; i < 99; i++) records.saveFor(owner, game);
+            var gate = new CountDownLatch(1);
+            var results = new ArrayList<Future<Boolean>>();
+            for (int i = 0; i < 8; i++) {
+                results.add(pool.submit(() -> {
+                    assertThat(gate.await(5, TimeUnit.SECONDS)).isTrue();
+                    try {
+                        records.saveFor(owner, game);
+                        return true;
+                    } catch (IllegalArgumentException e) {
+                        assertThat(e).hasMessageContaining("100");
+                        return false;
+                    }
+                }));
+            }
+            gate.countDown();
+            int saved = 0;
+            for (Future<Boolean> result : results) if (result.get(10, TimeUnit.SECONDS)) saved++;
+            assertThat(saved).isOne();
+            var list = records.listFor(owner);
+            assertThat(list).hasSize(100);
+            records.deleteFor(owner, list.get(0).getId());
+            assertThat(records.saveFor(owner, game)).isNotNull();
+        } finally {
+            pool.shutdownNow();
+            pool.awaitTermination(5, TimeUnit.SECONDS);
+            records.lambdaUpdate().eq(GameRecord::getUserId, owner.getId()).remove();
+            users.removeById(owner.getId());
+        }
     }
 
     @Test

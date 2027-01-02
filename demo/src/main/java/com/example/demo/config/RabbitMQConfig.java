@@ -1,7 +1,5 @@
 package com.example.demo.config;
 
-import java.util.concurrent.ThreadPoolExecutor;
-
 import org.springframework.amqp.core.AnonymousQueue;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.BindingBuilder;
@@ -10,11 +8,9 @@ import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.scheduling.annotation.EnableAsync;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
 @Configuration
-@EnableAsync
 @ConditionalOnProperty(name = "gobang.rabbit.enabled", havingValue = "true")
 public class RabbitMQConfig {
     public static final String EXCHANGE = "gobang.spectators";
@@ -40,14 +36,10 @@ public class RabbitMQConfig {
     }
 
     @Bean
-    ThreadPoolTaskExecutor spectatorExecutor() {
-        var executor = new ThreadPoolTaskExecutor();
-        executor.setCorePoolSize(1);
-        executor.setMaxPoolSize(1);
-        executor.setQueueCapacity(128);
-        executor.setThreadNamePrefix("spectator-");
-        // 队列已满时保留最新快照，避免消息服务不可用时阻塞落子。
-        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.DiscardOldestPolicy());
-        return executor;
+    ThreadPoolTaskScheduler spectatorScheduler() {
+        var scheduler = new ThreadPoolTaskScheduler();
+        scheduler.setPoolSize(1);
+        scheduler.setThreadNamePrefix("spectator-");
+        return scheduler;
     }
 }

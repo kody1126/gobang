@@ -4,6 +4,7 @@ import java.util.List;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
@@ -19,6 +20,8 @@ import lombok.RequiredArgsConstructor;
 @Service
 @RequiredArgsConstructor
 public class GameRecordServiceImpl extends ServiceImpl<GameRecordMapper, GameRecord> implements GameRecordService {
+    private static final long MAX_RECORDS_PER_USER = 100;
+
     private final GameCodec codec;
 
     @Override
@@ -32,7 +35,14 @@ public class GameRecordServiceImpl extends ServiceImpl<GameRecordMapper, GameRec
     }
 
     @Override
+    @Transactional
     public Long saveFor(PlayerPrincipal user, GameState game) {
+        if (baseMapper.lockOwner(user.getId()) == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "账号已变更，请重新登录");
+        }
+        if (lambdaQuery().eq(GameRecord::getUserId, user.getId()).count() >= MAX_RECORDS_PER_USER) {
+            throw new IllegalArgumentException("最多保存 " + MAX_RECORDS_PER_USER + " 份棋局，请先删除旧存档");
+        }
         GameRecord record = new GameRecord(codec.encode(game), game.getCurrentPlayer(), System.currentTimeMillis());
         record.setUserId(user.getId());
         if (!save(record)) throw new IllegalStateException("保存失败");

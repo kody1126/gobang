@@ -11,6 +11,10 @@ import com.example.demo.model.GameRecord;
 
 @Mapper
 public interface GameRecordMapper extends BaseMapper<GameRecord> {
+    // 存档可能为空。锁定始终存在的账号行，让同一账号的保存请求按顺序检查名额。
+    @Select("SELECT id FROM `user` WHERE id = #{userId} FOR UPDATE")
+    Long lockOwner(@Param("userId") Long userId);
+
     // 列表只取摘要，打开存档时再查询棋盘和棋谱。
     @Select("""
         <script>

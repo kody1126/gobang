@@ -42,10 +42,11 @@ public class GameRecordController {
 
     @PostMapping("/load/{id}")
     public GameState load(@AuthenticationPrincipal PlayerPrincipal user, @PathVariable Long id,
+                          @RequestParam(defaultValue = "true") boolean closeShared,
                           @RequestParam String version) {
         // 先查权限并完整校验存档，失败时不能清除正在进行的对局。
         GameState savedGame = records.loadFor(user, id);
-        return games.replace(user.getId(), version, savedGame);
+        return games.replace(user.getId(), version, savedGame, closeShared);
     }
 
     @DeleteMapping("/delete/{id}")
